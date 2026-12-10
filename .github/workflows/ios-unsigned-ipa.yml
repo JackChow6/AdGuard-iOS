@@ -29,14 +29,18 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             build
 
-      - name: Package unsigned IPA
+      - name: Package and verify unsigned IPA
         run: |
           APP_PATH="build/Build/Products/Release-iphoneos/AdGuardIOS.app"
           test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/SafariBlocker.appex"
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/AdGuard.app
           /usr/bin/zip -qry AdGuard-iOS-unsigned.ipa Payload
           test -s AdGuard-iOS-unsigned.ipa
+          /usr/bin/unzip -t AdGuard-iOS-unsigned.ipa
+          /usr/bin/unzip -l AdGuard-iOS-unsigned.ipa | grep -q "Payload/AdGuard.app/AdGuard"
+          /usr/bin/unzip -l AdGuard-iOS-unsigned.ipa | grep -q "Payload/AdGuard.app/PlugIns/SafariBlocker.appex"
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
