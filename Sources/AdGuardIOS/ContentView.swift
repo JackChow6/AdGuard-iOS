@@ -8,6 +8,9 @@ struct ContentView: View {
     @State private var ruleCount = RuleEngine.starterRules().count
     @State private var sourceName = "内置规则"
     @State private var isEnabled = true
+    @State private var dnsTestDomain = "doubleclick.net"
+    @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
+    @State private var isDNSLoading = false
 
     var body: some View {
         NavigationStack {
@@ -54,6 +57,24 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
+                Section("DNS 防护测试（应用内）") {
+                    TextField("输入域名，例如 example.com", text: $dnsTestDomain)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        .autocorrectionDisabled()
+                    Button {
+                        Task { await runDNSLookup() }
+                    } label: {
+                        HStack {
+                            if isDNSLoading { ProgressView() }
+                            Text(isDNSLoading ? "正在查询…" : "检查拦截并进行 DoH 查询")
+                        }
+                    }.disabled(isDNSLoading)
+                    Text(dnsMessage).font(.caption).foregroundStyle(.secondary)
+                    Text("这是应用内 DNS 检测工具，尚未接管 iPhone 系统 DNS，也不会自动过滤其他 App 流量。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+
                 Section("后续开发") {
                     Label("DNS / DoH / DoT 防护", systemImage: "network")
                     Label("Network Extension 系统级过滤", systemImage: "lock.shield")
@@ -74,6 +95,7 @@ struct ContentView: View {
         do {
             let rules = RuleEngine.starterRules()
             try RuleEngine.write(rules)
+            try DNSFilterEngine.saveDomains(Set(RuleEngine.starterDomains))
             ruleCount = rules.count
             message = "基础域名规则已写入共享容器"
         } catch {
@@ -100,12 +122,33 @@ struct ContentView: View {
                               userInfo: [NSLocalizedDescriptionKey: "没有识别到可用的域名规则"])
             }
             try RuleEngine.write(result.rules)
+            try DNSFilterEngine.saveDomains(result.domains)
             ruleCount = result.rules.count
             sourceName = url.host ?? "远程列表"
             message = "已导入 \(result.acceptedDomains) 个域名；忽略 \(result.ignoredLines) 行不支持内容"
             reloadSafari()
         } catch {
             message = "导入失败：\(error.localizedDescription)"
+        }
+    }
+
+
+    @MainActor
+    private func runDNSLookup() async {
+        isDNSLoading = true
+        defer { isDNSLoading = false }
+        do {
+            let result = try await DNSOverHTTPSClient.lookup(dnsTestDomain)
+            switch result.verdict {
+            case .blocked:
+                dnsMessage = "已拦截：\(result.hostname) 命中本地域名规则"
+            case .resolved(let addresses):
+                dnsMessage = "未命中拦截规则。\(result.hostname) → \(addresses.joined(separator: ", "))"
+            case .noAnswer:
+                dnsMessage = "未命中拦截规则，但 DNS 没有返回 A/AAAA 记录"
+            }
+        } catch {
+            dnsMessage = "DNS 检测失败：\(error.localizedDescription)"
         }
     }
 
