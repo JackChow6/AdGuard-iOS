@@ -61,12 +61,12 @@ enum RuleEngine {
         let limitedDomains = domains.sorted().prefix(45000)
         let rules = limitedDomains.map { domain in
             BlockerRule(
-                trigger: .init(urlFilter: "(^|//|\\\\.)" + NSRegularExpression.escapedPattern(for: domain) + "([/:?#]|$)",
+                trigger: .init(urlFilter: "(^|//|\\.)" + NSRegularExpression.escapedPattern(for: domain) + "([/:?#]|$)",
                                resourceType: ["image","script","style-sheet","font","media","popup","raw"]),
                 action: .init(type: "block")
             )
         }
-        return RuleBuildResult(rules: rules, acceptedDomains: domains.count, ignoredLines: ignored)
+        return RuleBuildResult(rules: rules, acceptedDomains: rules.count, ignoredLines: ignored)
     }
 
     static func write(_ rules: [BlockerRule]) throws {
