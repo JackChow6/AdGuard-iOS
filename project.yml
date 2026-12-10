@@ -6,16 +6,32 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    PRODUCT_BUNDLE_IDENTIFIER: com.example.adguardios
     TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGNING_ALLOWED: NO
 targets:
   AdGuardIOS:
     type: application
     platform: iOS
     sources:
       - path: Sources/AdGuardIOS
+    dependencies:
+      - target: SafariBlocker
+        embed: true
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.adguardios
         INFOPLIST_KEY_CFBundleDisplayName: AdGuard
         GENERATE_INFOPLIST_FILE: YES
-        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGN_ENTITLEMENTS: Sources/AdGuardIOS/AdGuardIOS.entitlements
+  SafariBlocker:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Sources/SafariBlocker
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.adguardios.SafariBlocker
+        INFOPLIST_FILE: Sources/SafariBlocker/Info.plist
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: Sources/SafariBlocker/SafariBlocker.entitlements
