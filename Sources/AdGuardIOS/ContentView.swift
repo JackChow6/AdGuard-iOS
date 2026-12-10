@@ -1,72 +1,120 @@
 import SwiftUI
-
-private struct Feature: Identifiable {
-    let id = UUID()
-    let symbol: String
-    let title: String
-    let detail: String
-}
+import SafariServices
 
 struct ContentView: View {
-    private let features = [
-        Feature(symbol: "hand.raised.fill", title: "广告与跟踪器拦截", detail: "过滤规则引擎尚未接入"),
-        Feature(symbol: "network", title: "DNS 保护", detail: "DNS 代理与协议实现尚未接入"),
-        Feature(symbol: "shield.lefthalf.filled", title: "系统级保护", detail: "Network Extension 尚未接入"),
-        Feature(symbol: "list.bullet.rectangle", title: "过滤规则", detail: "规则下载、解析和更新尚未接入")
-    ]
+    @State private var filterURL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+    @State private var isLoading = false
+    @State private var message = "内置基础域名规则已就绪"
+    @State private var ruleCount = RuleEngine.starterRules().count
+    @State private var sourceName = "内置规则"
+    @State private var isEnabled = true
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 22) {
-                    VStack(spacing: 10) {
+            List {
+                Section {
+                    HStack(spacing: 14) {
                         Image(systemName: "shield.lefthalf.filled")
-                            .font(.system(size: 52))
-                            .foregroundStyle(.tint)
-                        Text("AdGuard")
-                            .font(.largeTitle.bold())
-                        Text("iOS 原生重实现工程")
-                            .foregroundStyle(.secondary)
-                        Label("保护尚未启用", systemImage: "pause.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .background(.orange.opacity(0.12), in: Capsule())
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("功能模块").font(.headline)
-                        ForEach(features) { feature in
-                            HStack(spacing: 14) {
-                                Image(systemName: feature.symbol)
-                                    .font(.title3)
-                                    .frame(width: 30)
-                                    .foregroundStyle(.tint)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(feature.title).font(.body.weight(.semibold))
-                                    Text(feature.detail)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "clock")
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(14)
-                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                            .font(.system(size: 34)).foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Safari 内容拦截").font(.headline)
+                            Text(isEnabled ? "规则已准备，需在 Safari 设置中启用扩展" : "请在 Safari 设置中关闭扩展")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
-                    }
-
-                    Text("这是可编译的 UI 起始工程，不代表原版功能已经移植。Android 二进制和原生库不能直接在 iOS 上运行，相关模块需要逐项重新实现。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Spacer()
+                        Toggle("启用", isOn: $isEnabled).labelsHidden()
+                            .onChange(of: isEnabled) { _, value in
+                                if value { saveStarterRules() }
+                                else { message = "请在 设置 → Safari → 扩展 中关闭 AdGuard" }
+                            }
+                    }.padding(.vertical, 6)
                 }
-                .padding()
+
+                Section("规则状态") {
+                    LabeledContent("已生成规则", value: "\\(ruleCount)")
+                    LabeledContent("规则来源", value: sourceName)
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                    Button("重新载入 Safari 拦截器") { reloadSafari() }
+                }
+
+                Section("导入过滤列表") {
+                    TextField("过滤列表 HTTPS 地址", text: $filterURL)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        .autocorrectionDisabled()
+                    Button {
+                        Task { await downloadFilter() }
+                    } label: {
+                        HStack {
+                            if isLoading { ProgressView() }
+                            Text(isLoading ? "正在下载…" : "下载并应用规则")
+                        }
+                    }.disabled(isLoading || !filterURL.lowercased().hasPrefix("https://"))
+                    Text("目前支持 hosts 格式和简单的 ||域名^ 规则。CSS 隐藏、例外规则及复杂脚本规则尚未支持。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                Section("后续开发") {
+                    Label("DNS / DoH / DoT 防护", systemImage: "network")
+                    Label("Network Extension 系统级过滤", systemImage: "lock.shield")
+                    Label("完整 AdGuard 规则兼容", systemImage: "line.3.horizontal.decrease.circle")
+                }
+
+                Section {
+                    Text("Safari 内容拦截由 iOS 系统执行。首次使用请到 设置 → Safari → 扩展 手动开启 AdGuard。动态规则共享依赖 App Group entitlement 与正确签名配置。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
-            .navigationTitle("首页")
+            .navigationTitle("AdGuard")
+            .task { saveStarterRules() }
+        }
+    }
+
+    private func saveStarterRules() {
+        do {
+            let rules = RuleEngine.starterRules()
+            try RuleEngine.write(rules)
+            ruleCount = rules.count
+            message = "基础域名规则已写入共享容器"
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func downloadFilter() async {
+        guard let url = URL(string: filterURL) else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 30
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let text = String(data: data, encoding: .utf8) else {
+                throw URLError(.badServerResponse)
+            }
+            let result = RuleEngine.build(from: text)
+            guard !result.rules.isEmpty else {
+                throw NSError(domain: "AdGuard", code: 2,
+                              userInfo: [NSLocalizedDescriptionKey: "没有识别到可用的域名规则"])
+            }
+            try RuleEngine.write(result.rules)
+            ruleCount = result.rules.count
+            sourceName = url.host ?? "远程列表"
+            message = "已导入 \\(result.acceptedDomains) 个域名；忽略 \\(result.ignoredLines) 行不支持内容"
+            reloadSafari()
+        } catch {
+            message = "导入失败：\\(error.localizedDescription)"
+        }
+    }
+
+    private func reloadSafari() {
+        SFContentBlockerManager.reloadContentBlocker(withIdentifier: "com.example.adguardios.SafariBlocker") { error in
+            DispatchQueue.main.async {
+                if let error { message = "Safari 刷新失败：\\(error.localizedDescription)" }
+                else { message = "已通知 Safari 更新规则；请确认系统设置中已启用扩展" }
+            }
         }
     }
 }
