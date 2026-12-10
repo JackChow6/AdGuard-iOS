@@ -123,7 +123,7 @@ struct ContentView: View {
             ruleCount = rules.count
             message = "基础域名规则已写入共享容器"
         } catch {
-            message = "共享容器不可用：动态规则同步需要正确的 App Group 签名；Safari 扩展仍可尝试使用内置基础规则。详情：\\(error.localizedDescription)"
+            message = "共享容器不可用：动态规则同步需要正确的 App Group 签名；Safari 扩展仍可尝试使用内置基础规则。详情：\(error.localizedDescription)"
         }
     }
 
