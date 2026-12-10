@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var dnsTestDomain = "doubleclick.net"
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
     @State private var isDNSLoading = false
+    @StateObject private var systemDNS = SystemDNSSettings()
 
     var body: some View {
         NavigationStack {
@@ -57,6 +58,23 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
+                Section("系统级加密 DNS") {
+                    Label(systemDNS.isEnabled ? "系统 DNS 已启用" : "系统 DNS 未启用",
+                          systemImage: systemDNS.isEnabled ? "checkmark.shield.fill" : "shield")
+                        .foregroundStyle(systemDNS.isEnabled ? .green : .secondary)
+                    Text(systemDNS.status).font(.caption).foregroundStyle(.secondary)
+                    Button("安装 AdGuard 系统 DoH 配置") {
+                        Task { await systemDNS.installAdGuardDNS() }
+                    }
+                    if systemDNS.isConfigured {
+                        Button("移除系统 DNS 配置", role: .destructive) {
+                            Task { await systemDNS.removeConfiguration() }
+                        }
+                    }
+                    Text("安装后还需到 设置 → 通用 → VPN 与设备管理 → DNS 中选择「AdGuard 加密 DNS」启用。此配置将系统 DNS 指向 AdGuard 公共加密 DNS 服务，过滤由该服务执行；不会把本 App 导入的自定义规则上传到该服务。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+
                 Section("DNS 防护测试（应用内）") {
                     TextField("输入域名，例如 example.com", text: $dnsTestDomain)
                         .textInputAutocapitalization(.never)
@@ -87,7 +105,10 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("AdGuard")
-            .task { saveStarterRules() }
+            .task {
+                saveStarterRules()
+                await systemDNS.refresh()
+            }
         }
     }
 
