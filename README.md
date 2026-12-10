@@ -10,7 +10,7 @@ This repository is a native iOS reimplementation effort based on the feature cat
 - App Group rule sharing between the app and extension.
 - Import of HTTPS filter lists in hosts format and a limited subset of Adblock-style `||domain^` rules.
 - Safari content-blocker reload request after a filter list is imported.
-- A local DNS domain-suffix matching engine shared with the imported domain list.\n- A bounded DNS wire-format parser for standard single-question queries and a NOERROR/NODATA response builder for blocked names.
+- A local DNS domain-suffix matching engine shared with the imported domain list.\n- A bounded DNS wire-format parser for standard single-question queries and a NOERROR/NODATA response builder for blocked names.\n- A system DNS configuration manager using Apple's `NEDNSSettingsManager` and a public AdGuard DNS-over-HTTPS endpoint; the user must enable the installed configuration in iOS Settings.
 - An in-app DNS-over-HTTPS lookup test using Cloudflare's JSON endpoint; matching domains are blocked locally before any upstream query.
 
 ## Current limitations
