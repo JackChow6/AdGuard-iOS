@@ -58,9 +58,10 @@ enum RuleEngine {
             }
             domains.insert(line)
         }
-        let rules = domains.sorted().map { domain in
+        let limitedDomains = domains.sorted().prefix(45000)
+        let rules = limitedDomains.map { domain in
             BlockerRule(
-                trigger: .init(urlFilter: "(^|//|\\.)" + NSRegularExpression.escapedPattern(for: domain) + "([/:?#]|$)",
+                trigger: .init(urlFilter: "(^|//|\\\\.)" + NSRegularExpression.escapedPattern(for: domain) + "([/:?#]|$)",
                                resourceType: ["image","script","style-sheet","font","media","popup","raw"]),
                 action: .init(type: "block")
             )
