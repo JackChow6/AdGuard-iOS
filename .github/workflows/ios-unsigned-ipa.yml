@@ -1,0 +1,47 @@
+name: iOS Unsigned IPA Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build for physical iPhone
+        run: |
+          xcodebuild \
+            -project AdGuardIOS.xcodeproj \
+            -scheme AdGuardIOS \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/AdGuardIOS.app"
+          test -d "$APP_PATH"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/AdGuard.app
+          /usr/bin/zip -qry AdGuard-iOS-unsigned.ipa Payload
+          test -s AdGuard-iOS-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: AdGuard-iOS-unsigned-IPA
+          path: AdGuard-iOS-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
