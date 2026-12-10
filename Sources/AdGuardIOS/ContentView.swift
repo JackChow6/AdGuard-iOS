@@ -7,6 +7,7 @@ struct ContentView: View {
     @State private var message = "内置基础域名规则已就绪"
     @State private var ruleCount = RuleEngine.starterRules().count
     @State private var sourceName = "内置规则"
+    @State private var appGroupAvailable = false
     @State private var isEnabled = true
     @State private var dnsTestDomain = "doubleclick.net"
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
@@ -37,6 +38,7 @@ struct ContentView: View {
                 Section("规则状态") {
                     LabeledContent("已生成规则", value: "\(ruleCount)")
                     LabeledContent("规则来源", value: sourceName)
+                    LabeledContent("共享容器", value: appGroupAvailable ? "可用" : "不可用（签名未授权）")
                     Text(message).font(.caption).foregroundStyle(.secondary)
                     Button("重新载入 Safari 拦截器") { reloadSafari() }
                 }
@@ -106,6 +108,7 @@ struct ContentView: View {
             }
             .navigationTitle("AdGuard")
             .task {
+                appGroupAvailable = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: RuleEngine.appGroup) != nil
                 saveStarterRules()
                 await systemDNS.refresh()
             }
@@ -120,7 +123,7 @@ struct ContentView: View {
             ruleCount = rules.count
             message = "基础域名规则已写入共享容器"
         } catch {
-            message = error.localizedDescription
+            message = "共享容器不可用：动态规则同步需要正确的 App Group 签名；Safari 扩展仍可尝试使用内置基础规则。详情：\\(error.localizedDescription)"
         }
     }
 
