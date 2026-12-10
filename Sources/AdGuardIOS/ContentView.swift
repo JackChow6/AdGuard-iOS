@@ -23,7 +23,7 @@ struct ContentView: View {
                         }
                         Spacer()
                         Toggle("启用", isOn: $isEnabled).labelsHidden()
-                            .onChange(of: isEnabled) { _, value in
+                            .onChange(of: isEnabled) { value in
                                 if value { saveStarterRules() }
                                 else { message = "请在 设置 → Safari → 扩展 中关闭 AdGuard" }
                             }
