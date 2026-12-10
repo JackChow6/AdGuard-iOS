@@ -1,10 +1,138 @@
 [
-{"trigger":{"url-filter":"(^|\\.)doubleclick\\.net$","resource-type":["image","script","style-sheet","font","media","popup","raw"]},"action":{"type":"block"}},
-{"trigger":{"url-filter":"(^|\\.)googlesyndication\\.com$","resource-type":["image","script","style-sheet","font","media","popup","raw"]},"action":{"type":"block"}},
-{"trigger":{"url-filter":"(^|\\.)google-analytics\\.com$","resource-type":["image","script","style-sheet","font","media","popup","raw"]},"action":{"type":"block"}},
-{"trigger":{"url-filter":"(^|\\.)googletagmanager\\.com$","resource-type":["image","script","style-sheet","font","media","popup","raw"]},"action":{"type":"block"}},
-{"trigger":{"url-filter":"(^|\\.)adnxs\\.com$","resource-type":["image","script","style-sheet","font","media","popup","raw"]},"action":{"type":"block"}},
-{"trigger":{"url-filter":"(^|\\.)criteo\\.com$","resource-type":["image","script","style-sheet","font","media","popup","raw"]},"action":{"type":"block"}},
-{"trigger":{"url-filter":"(^|\\.)taboola\\.com$","resource-type":["image","script","style-sheet","font","media","popup","raw"]},"action":{"type":"block"}},
-{"trigger":{"url-filter":"(^|\\.)outbrain\\.com$","resource-type":["image","script","style-sheet","font","media","popup","raw"]},"action":{"type":"block"}}
+  {
+    "trigger": {
+      "url-filter": "(^|//|\\\\.)doubleclick\\.net([/:?#]|$)",
+      "resource-type": [
+        "image",
+        "script",
+        "style-sheet",
+        "font",
+        "media",
+        "popup",
+        "raw"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "(^|//|\\\\.)googlesyndication\\.com([/:?#]|$)",
+      "resource-type": [
+        "image",
+        "script",
+        "style-sheet",
+        "font",
+        "media",
+        "popup",
+        "raw"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "(^|//|\\\\.)google-analytics\\.com([/:?#]|$)",
+      "resource-type": [
+        "image",
+        "script",
+        "style-sheet",
+        "font",
+        "media",
+        "popup",
+        "raw"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "(^|//|\\\\.)googletagmanager\\.com([/:?#]|$)",
+      "resource-type": [
+        "image",
+        "script",
+        "style-sheet",
+        "font",
+        "media",
+        "popup",
+        "raw"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "(^|//|\\\\.)adnxs\\.com([/:?#]|$)",
+      "resource-type": [
+        "image",
+        "script",
+        "style-sheet",
+        "font",
+        "media",
+        "popup",
+        "raw"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "(^|//|\\\\.)criteo\\.com([/:?#]|$)",
+      "resource-type": [
+        "image",
+        "script",
+        "style-sheet",
+        "font",
+        "media",
+        "popup",
+        "raw"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "(^|//|\\\\.)taboola\\.com([/:?#]|$)",
+      "resource-type": [
+        "image",
+        "script",
+        "style-sheet",
+        "font",
+        "media",
+        "popup",
+        "raw"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "(^|//|\\\\.)outbrain\\.com([/:?#]|$)",
+      "resource-type": [
+        "image",
+        "script",
+        "style-sheet",
+        "font",
+        "media",
+        "popup",
+        "raw"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  }
 ]
