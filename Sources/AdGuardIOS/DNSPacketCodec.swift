@@ -44,7 +44,7 @@ enum DNSPacketCodec {
                 throw PacketError.invalidName
             }
             totalLength += length + 1
-            guard totalLength <= 255 else { throw PacketError.invalidName }
+            guard totalLength <= 254 else { throw PacketError.invalidName }
             labels.append(label.lowercased())
             offset += length
         }
