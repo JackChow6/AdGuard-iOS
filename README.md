@@ -10,7 +10,7 @@ This repository is a native iOS reimplementation effort based on the feature cat
 - App Group rule sharing between the app and extension.
 - Import of HTTPS filter lists in hosts format and a limited subset of Adblock-style `||domain^` rules.
 - Safari content-blocker reload request after a filter list is imported.
-- A local DNS domain-suffix matching engine shared with the imported domain list.
+- A local DNS domain-suffix matching engine shared with the imported domain list.\n- A bounded DNS wire-format parser for standard single-question queries and a NOERROR/NODATA response builder for blocked names.
 - An in-app DNS-over-HTTPS lookup test using Cloudflare's JSON endpoint; matching domains are blocked locally before any upstream query.
 
 ## Current limitations
@@ -20,7 +20,7 @@ This repository is a native iOS reimplementation effort based on the feature cat
 - The App Group identifier and bundle identifiers currently use the `com.example` placeholder. They must be replaced with identifiers owned by the developer account and the matching App Group capability must be enabled in the Apple Developer portal before signed device distribution.
 - The GitHub Actions workflow currently builds an unsigned iOS Simulator app. It does not produce an installable iPhone IPA.
 - The DNS-over-HTTPS feature is currently an in-app diagnostic/lookup flow only. It does not intercept or redirect system DNS requests and does not protect other apps yet.
-- A DNS Proxy / Network Extension provider, DNS wire-format handling, DoT, and system-wide filtering are not implemented yet. Network Extension capabilities require Apple's supported entitlements and provisioning.
+- A working system-wide DNS provider, DNS-over-TLS (DoT), and device-wide filtering are not implemented yet. The DNS wire-format helper is only a protocol core; it is not connected to live network flows. Apple documents iOS DNS Proxy providers as limited to supervised devices (or per-app managed deployments on iOS 16+), so this is not a general solution for an ordinary unmanaged iPhone. A broader consumer deployment needs a separately evaluated Network Extension design, entitlements, provisioning, and on-device testing.
 
 ## Build
 
