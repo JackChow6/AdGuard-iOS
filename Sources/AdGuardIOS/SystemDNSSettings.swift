@@ -19,7 +19,7 @@ final class SystemDNSSettings: ObservableObject {
             status = isEnabled ? "系统加密 DNS 已启用" :
                 (isConfigured ? "配置已安装，等待在 iOS 设置中启用" : "尚未安装系统 DNS 配置")
         } catch {
-            status = "读取系统 DNS 配置失败：\(error.localizedDescription)"
+            status = "读取系统 DNS 配置失败：\\(error.localizedDescription)"
         }
     }
 
@@ -36,7 +36,7 @@ final class SystemDNSSettings: ObservableObject {
             isEnabled = manager.isEnabled
             status = isEnabled ? "系统加密 DNS 已启用" : "配置已安装，请到 iOS 设置中手动启用"
         } catch {
-            status = "安装失败：\(error.localizedDescription)"
+            status = "安装失败：\\(error.localizedDescription)"
         }
     }
 
@@ -48,7 +48,7 @@ final class SystemDNSSettings: ObservableObject {
             isEnabled = false
             status = "系统 DNS 配置已移除"
         } catch {
-            status = "移除失败：\(error.localizedDescription)"
+            status = "移除失败：\\(error.localizedDescription)"
         }
     }
 
@@ -62,7 +62,7 @@ final class SystemDNSSettings: ObservableObject {
     }
 
     private func savePreferences() async throws {
-        try await withCheckedThrowingContinuation { continuation in
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             manager.saveToPreferences { error in
                 if let error { continuation.resume(throwing: error) }
                 else { continuation.resume() }
@@ -71,7 +71,7 @@ final class SystemDNSSettings: ObservableObject {
     }
 
     private func removePreferences() async throws {
-        try await withCheckedThrowingContinuation { continuation in
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             manager.removeFromPreferences { error in
                 if let error { continuation.resume(throwing: error) }
                 else { continuation.resume() }
