@@ -1,34 +1,31 @@
-# AdGuard iOS Reimplementation — Starter
+# AdGuard iOS (clean-room implementation)
 
-This is a clean-room SwiftUI starter based on a structural inventory of the supplied Android APK. It is not an APK-to-IPA converter and does not include AdGuard proprietary source code.
+This repository is a native iOS reimplementation effort based on the feature categories identified in the supplied Android APK. Android DEX files and Android/Linux native libraries cannot be loaded directly by iOS; features must be reimplemented against Apple's APIs.
 
-## APK inventory observed
-- DEX: `classes.dex`, `classes2.dex`
-- Native libraries under `lib/armeabi-v7a/`: `libadguard-core.so`, `libadguard-dns.so`, `libio_utils.so`, `libsentry-android.so`, `libsentry.so`
-- Bundled filter assets under `assets/filters/` and `assets/dns_filters/`
-- Bundled proxy helper assets for multiple CPU architectures
+## Implemented in this phase
 
-Android DEX bytecode and Android/Linux `.so` libraries cannot be linked into an iOS app. Equivalent functionality must be implemented or ported to iOS-compatible code.
+- Native SwiftUI control screen.
+- Safari Content Blocker app extension target.
+- Starter domain-blocking rules.
+- App Group rule sharing between the app and extension.
+- Import of HTTPS filter lists in hosts format and a limited subset of Adblock-style `||domain^` rules.
+- Safari content-blocker reload request after a filter list is imported.
 
-## Included
-- SwiftUI app shell
-- Feature status dashboard
-- XcodeGen project specification
-- GitHub Actions macOS simulator build workflow
+## Current limitations
 
-## Not yet implemented
-- Safari Content Blocker extension
-- DNS proxy / DoH / DoT / DNSCrypt engine
-- System-wide VPN filtering via NetworkExtension
-- Filter list downloading, parsing, updating, and rule evaluation
-- Account login, subscription, and synchronization
-
-Network Extension functionality requires the appropriate Apple entitlements and provisioning. The workflow below creates a simulator build artifact, not a signed device-installable IPA.
+- The rule converter is intentionally conservative. It does **not** yet implement full AdGuard/uBlock syntax, cosmetic CSS rules, exception/allow rules, scriptlets, redirects, or advanced modifiers.
+- Safari Content Blocker only filters Safari traffic. It does not provide device-wide filtering for other apps.
+- The App Group identifier and bundle identifiers currently use the `com.example` placeholder. They must be replaced with identifiers owned by the developer account and the matching App Group capability must be enabled in the Apple Developer portal before signed device distribution.
+- The GitHub Actions workflow currently builds an unsigned iOS Simulator app. It does not produce an installable iPhone IPA.
+- DNS proxy / DoH / DoT and Network Extension system-wide filtering are not implemented yet. Network Extension capabilities require Apple's supported entitlements and provisioning.
 
 ## Build
-Install Xcode and XcodeGen, then run:
 
-```sh
-xcodegen generate
-xcodebuild -project AdGuardIOS.xcodeproj -scheme AdGuardIOS -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-```
+The GitHub Actions workflow uses macOS, XcodeGen, and Xcode to build the simulator target. Open the generated project in Xcode for local development.
+
+## Roadmap
+
+1. Improve filter parsing and rule validation; add tests and safe filter-list updates.
+2. Add DNS filtering with configurable encrypted DNS upstreams.
+3. Investigate Network Extension integration subject to Apple's entitlement requirements.
+4. Configure signing and produce a device IPA once the developer's bundle IDs, App Group, and signing assets are available.
