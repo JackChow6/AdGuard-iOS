@@ -61,7 +61,7 @@ enum RuleEngine {
         let rules = domains.sorted().map { domain in
             BlockerRule(
                 trigger: .init(urlFilter: "(^|\\.)" + NSRegularExpression.escapedPattern(for: domain) + "$",
-                               resourceType: ["image","script","stylesheet","font","media","popup","raw"]),
+                               resourceType: ["image","script","style-sheet","font","media","popup","raw"]),
                 action: .init(type: "block")
             )
         }
