@@ -15,6 +15,7 @@ struct RuleBuildResult {
     let rules: [BlockerRule]
     let acceptedDomains: Int
     let ignoredLines: Int
+    let domains: Set<String>
 }
 
 enum RuleEngine {
@@ -66,7 +67,7 @@ enum RuleEngine {
                 action: .init(type: "block")
             )
         }
-        return RuleBuildResult(rules: rules, acceptedDomains: rules.count, ignoredLines: ignored)
+        return RuleBuildResult(rules: rules, acceptedDomains: rules.count, ignoredLines: ignored, domains: domains)
     }
 
     static func write(_ rules: [BlockerRule]) throws {
