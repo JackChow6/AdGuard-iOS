@@ -1,0 +1,36 @@
+name: iOS Simulator Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build simulator app
+        run: |
+          xcodebuild \
+            -project AdGuardIOS.xcodeproj \
+            -scheme AdGuardIOS \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Package simulator app
+        run: |
+          APP_PATH="build/Build/Products/Debug-iphonesimulator/AdGuardIOS.app"
+          test -d "$APP_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" AdGuardIOS-Simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AdGuardIOS-Simulator
+          path: AdGuardIOS-Simulator.zip
+          if-no-files-found: error
