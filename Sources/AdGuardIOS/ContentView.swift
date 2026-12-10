@@ -31,7 +31,7 @@ struct ContentView: View {
                 }
 
                 Section("规则状态") {
-                    LabeledContent("已生成规则", value: "\\(ruleCount)")
+                    LabeledContent("已生成规则", value: "\(ruleCount)")
                     LabeledContent("规则来源", value: sourceName)
                     Text(message).font(.caption).foregroundStyle(.secondary)
                     Button("重新载入 Safari 拦截器") { reloadSafari() }
@@ -102,17 +102,17 @@ struct ContentView: View {
             try RuleEngine.write(result.rules)
             ruleCount = result.rules.count
             sourceName = url.host ?? "远程列表"
-            message = "已导入 \\(result.acceptedDomains) 个域名；忽略 \\(result.ignoredLines) 行不支持内容"
+            message = "已导入 \(result.acceptedDomains) 个域名；忽略 \(result.ignoredLines) 行不支持内容"
             reloadSafari()
         } catch {
-            message = "导入失败：\\(error.localizedDescription)"
+            message = "导入失败：\(error.localizedDescription)"
         }
     }
 
     private func reloadSafari() {
         SFContentBlockerManager.reloadContentBlocker(withIdentifier: "com.example.adguardios.SafariBlocker") { error in
             DispatchQueue.main.async {
-                if let error { message = "Safari 刷新失败：\\(error.localizedDescription)" }
+                if let error { message = "Safari 刷新失败：\(error.localizedDescription)" }
                 else { message = "已通知 Safari 更新规则；请确认系统设置中已启用扩展" }
             }
         }
