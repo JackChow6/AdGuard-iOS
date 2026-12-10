@@ -32,42 +32,85 @@ enum RuleEngine {
     static func build(from text: String) -> RuleBuildResult {
         var domains = Set<String>()
         var ignored = 0
+
         for raw in text.components(separatedBy: .newlines) {
-            var line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty || line.hasPrefix("!") || line.hasPrefix("#") || line.hasPrefix("[") ||
                 line.hasPrefix("@@") || line.contains("##") || line.contains("#@#") {
-                ignored += 1; continue
+                ignored += 1
+                continue
             }
+
+            // Adblock-style exact domain rules only. Do not broaden path-specific
+            // or wildcard rules into whole-domain blocks.
             if line.hasPrefix("||") {
-                line.removeFirst(2)
-                if let end = line.firstIndex(where: { $0 == "^" || $0 == "/" || $0 == "$" }) {
-                    line = String(line[..<end])
+                let body = String(line.dropFirst(2))
+                guard let separator = body.firstIndex(of: "^") else {
+                    ignored += 1
+                    continue
                 }
-            } else if line.contains(where: { $0.isWhitespace }) {
-                let parts = line.split(whereSeparator: { $0.isWhitespace })
-                guard parts.count >= 2,
-                      ["0.0.0.0","127.0.0.1","::","::1"].contains(String(parts[0])) else {
-                    ignored += 1; continue
+                let domain = String(body[..<separator])
+                let suffix = String(body[body.index(after: separator)...])
+                if !suffix.isEmpty && !suffix.hasPrefix("$") {
+                    ignored += 1
+                    continue
                 }
-                line = String(parts[1])
+                if isValidDomain(domain) {
+                    domains.insert(domain.lowercased())
+                } else {
+                    ignored += 1
+                }
+                continue
             }
-            line = line.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            let labels = line.split(separator: ".")
-            guard labels.count >= 2, !line.contains("*"), !line.contains("/"), !line.contains(":"),
-                  labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" } }) else {
-                ignored += 1; continue
+
+            // Hosts files may contain several hostnames on the same line.
+            let fields = line.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            if fields.count >= 2,
+               ["0.0.0.0", "127.0.0.1", "::", "::1"].contains(fields[0]) {
+                var acceptedOnLine = false
+                for candidate in fields.dropFirst() {
+                    if candidate.hasPrefix("#") { break }
+                    let domain = candidate.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                    if isValidDomain(domain) {
+                        domains.insert(domain)
+                        acceptedOnLine = true
+                    }
+                }
+                if !acceptedOnLine { ignored += 1 }
+                continue
             }
-            domains.insert(line)
+
+            let domain = line.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            if isValidDomain(domain) {
+                domains.insert(domain)
+            } else {
+                ignored += 1
+            }
         }
+
         let limitedDomains = domains.sorted().prefix(45000)
         let rules = limitedDomains.map { domain in
             BlockerRule(
-                trigger: .init(urlFilter: "(^|//|\\.)" + NSRegularExpression.escapedPattern(for: domain) + "([/:?#]|$)",
-                               resourceType: ["image","script","style-sheet","font","media","popup","raw"]),
+                trigger: .init(urlFilter: "(^|//|\\\\.)" + NSRegularExpression.escapedPattern(for: domain) + "([/:?#]|$)",
+                               resourceType: ["image", "script", "style-sheet", "font", "media", "popup", "raw"]),
                 action: .init(type: "block")
             )
         }
         return RuleBuildResult(rules: rules, acceptedDomains: rules.count, ignoredLines: ignored, domains: domains)
+    }
+
+    private static func isValidDomain(_ value: String) -> Bool {
+        guard value.count <= 253, !value.isEmpty,
+              !value.contains("*"), !value.contains("/"), !value.contains(":"),
+              !value.contains("|"), !value.contains("^"), !value.contains("$") else {
+            return false
+        }
+        let labels = value.split(separator: ".", omittingEmptySubsequences: false)
+        return labels.count >= 2 && labels.allSatisfy { label in
+            !label.isEmpty && label.count <= 63 &&
+            label.first != "-" && label.last != "-" &&
+            label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
+        }
     }
 
     static func write(_ rules: [BlockerRule]) throws {
