@@ -13,9 +13,11 @@ This repository is a native iOS reimplementation effort based on the supplied An
 
 ## Packet Tunnel development status
 
-- Added a dedicated `PacketTunnel` app-extension target based on `NEPacketTunnelProvider` and requested the `packet-tunnel-provider` entitlement.
-- Added VPN configuration management scaffolding in the app.
-- The provider intentionally fails closed until IPv4/IPv6 DNS packet parsing, local rule evaluation, and encrypted upstream forwarding are implemented. It does not yet provide a working VPN and must not be presented as active protection.
+- Added a dedicated `PacketTunnel` app extension using `NEPacketTunnelProvider`, VPN configuration controls, and the requested `packet-tunnel-provider` entitlement.
+- Implemented a DNS-only tunnel path for UDP/53 over basic IPv4 and IPv6 packets. It matches exact domain suffix rules extracted from the APK-bundled `filter_15.txt` and forwards permitted DNS messages to Cloudflare DNS-over-HTTPS.
+- The tunnel routes only synthetic DNS resolver addresses. It does not route ordinary app traffic through the VPN and is not a full-device traffic proxy.
+- Current limitations: DNS-over-TCP, IPv4 fragmentation, IPv6 extension headers, and DNS query names using compression are not handled. If DoH fails, the tunnel returns SERVFAIL rather than sending plaintext DNS.
+- The original DNS rule file must be copied into `Sources/PacketTunnel/Resources` by the build workflows; the provider refuses to start if it is missing or no usable exact-domain rules are found.
 - Apple must authorize the Network Extension entitlement in the provisioning/signing environment. Re-signing with a third-party signing tool cannot guarantee this entitlement.
 
 ## Current limitations
