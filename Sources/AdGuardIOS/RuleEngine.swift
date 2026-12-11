@@ -189,12 +189,16 @@ enum RuleEngine {
         }
     }
 
+    /// Always persist rules inside the app's own sandbox. If App Group is authorized,
+    /// also mirror them there; Safari extension intentionally uses its bundled list
+    /// when App Group sharing is unavailable.
     static func write(_ rules: [BlockerRule]) throws {
         let data = try JSONEncoder().encode(rules)
-        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
-            throw NSError(domain: "AdGuard", code: 1, userInfo: [NSLocalizedDescriptionKey: "App Group 不可用；需配置有效签名与 App Group。"])
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        try data.write(to: documents.appendingPathComponent("rules.json"), options: .atomic)
+        if let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
+            try data.write(to: shared.appendingPathComponent("rules.json"), options: .atomic)
         }
-        try data.write(to: folder.appendingPathComponent("rules.json"), options: .atomic)
     }
 
     static func starterRules() -> [BlockerRule] {
