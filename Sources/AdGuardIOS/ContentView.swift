@@ -69,7 +69,7 @@ struct ContentView: View {
                 Section("规则状态") {
                     LabeledContent("已生成规则", value: "\(ruleCount)")
                     LabeledContent("规则来源", value: sourceName)
-                    LabeledContent("共享容器", value: appGroupAvailable ? "可用" : "不可用（签名未授权）")
+                    LabeledContent("规则存储", value: appGroupAvailable ? "共享规则可用" : "本机独立存储")
                     Text(message).font(.caption).foregroundStyle(.secondary)
                     Button("重新载入 Safari 拦截器") { reloadSafari() }
                 }
@@ -87,7 +87,9 @@ struct ContentView: View {
                             Text(isLoading ? "正在下载…" : "下载并应用规则")
                         }
                     }.disabled(isLoading || !filterURL.lowercased().hasPrefix("https://"))
-                    Text("目前支持 hosts、简单的 ||域名^、@@||域名^ 例外及 domain##selector 基础 CSS 隐藏规则。复杂修饰符、脚本规则和高级例外优先级尚未支持。")
+                    Text(appGroupAvailable
+                         ? "支持 hosts、简单的 ||域名^、@@||域名^ 例外及 domain##selector CSS 规则。"
+                         : "无共享容器模式：导入规则保存在本 App 内，供应用内 DNS 测试使用；Safari 扩展继续使用安装包内置规则，导入列表不会自动同步到 Safari。复杂修饰符与脚本规则尚未支持。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
@@ -124,7 +126,7 @@ struct ContentView: View {
                 }
 
                 Section {
-                    Text("Safari 内容拦截由 iOS 系统执行。首次使用请到 设置 → Safari → 扩展 手动开启 AdGuard。动态规则共享依赖 App Group entitlement 与正确签名配置。")
+                    Text("无共享容器运行方式：Safari 内容拦截由扩展安装包内的 BlockerRules.json 提供固定基础规则；App 内导入的列表仅用于本 App 的 DNS 测试，不会传入 Safari。首次使用请到 设置 → Safari → 扩展 手动开启 AdGuard。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -146,9 +148,11 @@ struct ContentView: View {
             try RuleEngine.write(rules)
             try DNSFilterEngine.saveDomains(Set(RuleEngine.starterDomains))
             ruleCount = rules.count
-            message = "基础域名规则已写入共享容器"
+            message = appGroupAvailable
+                ? "基础规则已保存，Safari 可读取共享规则"
+                : "基础规则已保存在 App 本地；Safari 使用安装包内置规则（无共享容器）"
         } catch {
-            message = "共享容器不可用：动态规则同步需要正确的 App Group 签名；Safari 扩展仍可尝试使用内置基础规则。详情：\(error.localizedDescription)"
+            message = "本地规则保存失败：\(error.localizedDescription)"
         }
     }
 
@@ -174,7 +178,9 @@ struct ContentView: View {
             try DNSFilterEngine.saveDomains(result.domains)
             ruleCount = result.rules.count
             sourceName = url.host ?? "远程列表"
-            message = "已导入 \(result.acceptedDomains) 个域名；忽略 \(result.ignoredLines) 行不支持内容"
+            message = appGroupAvailable
+                ? "已导入 \(result.acceptedDomains) 条规则；忽略 \(result.ignoredLines) 行"
+                : "已在本 App 保存 \(result.acceptedDomains) 条规则；Safari 仍使用内置规则。忽略 \(result.ignoredLines) 行"
             reloadSafari()
         } catch {
             message = "导入失败：\(error.localizedDescription)"
