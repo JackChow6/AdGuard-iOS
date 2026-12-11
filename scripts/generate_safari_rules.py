@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Generate Safari Content Blocker rules from the original APK filter_15.txt.
+
+Only exact AdGuard domain rules (||example.com^) are translated. All other
+source lines remain untouched in the bundled original file and are counted
+as unsupported here; notably, $network rules are not treated as DNS domains.
+"""
+import json
+import re
+from pathlib import Path
+
+SOURCE = Path("Sources/AdGuardIOS/Resources/filter_15.txt")
+OUTPUT = Path("Sources/SafariBlocker/BlockerRules.json")
+DOMAIN_RULE = re.compile(r"^\|\|([A-Za-z0-9.-]+)\^$")
+
+def main():
+    if not SOURCE.is_file():
+        raise SystemExit(f"Missing original APK filter: {SOURCE}")
+    domains = set()
+    unsupported = 0
+    for raw in SOURCE.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("!", "#")):
+            continue
+        match = DOMAIN_RULE.fullmatch(line)
+        if match:
+            domain = match.group(1).lower().strip(".")
+            labels = domain.split(".")
+            if len(labels) >= 2 and all(
+                label and len(label) <= 63 and label[0] != "-" and
+                label[-1] != "-" and all(c.isalnum() or c == "-" for c in label)
+                for label in labels
+            ):
+                domains.add(domain)
+                continue
+        unsupported += 1
+
+    resource_types = ["image", "script", "style-sheet", "font", "media", "popup", "raw"]
+    rules = []
+    for domain in sorted(domains):
+        escaped = re.escape(domain)
+        rules.append({
+            "trigger": {
+                "url-filter": f"(^|[/:.]){escaped}([/:?#]|$)",
+                "resource-type": resource_types
+            },
+            "action": {"type": "block"}
+        })
+    OUTPUT.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"Generated {len(rules)} Safari rules directly from APK filter_15.txt; "
+          f"left {unsupported} non-domain/unsupported source lines unchanged.")
+
+if __name__ == "__main__":
+    main()
