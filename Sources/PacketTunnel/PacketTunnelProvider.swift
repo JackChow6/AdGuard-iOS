@@ -21,12 +21,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                                             subnetMask: "255.255.255.255")]
         settings.ipv4Settings = ipv4
 
-        let ipv6 = NEIPv6Settings(addresses: ["fd00:adguard::1"], networkPrefixLengths: [64])
-        ipv6.includedRoutes = [NEIPv6Route(destinationAddress: "fd00:adguard::2",
+        let ipv6 = NEIPv6Settings(addresses: ["fd00:adad::1"], networkPrefixLengths: [64])
+        ipv6.includedRoutes = [NEIPv6Route(destinationAddress: "fd00:adad::2",
                                             networkPrefixLength: 128)]
         settings.ipv6Settings = ipv6
 
-        let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:adguard::2"])
+        let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:adad::2"])
         dns.matchDomains = [""]
         settings.dnsSettings = dns
         settings.mtu = 1500
@@ -55,7 +55,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
         var parsed = Set<String>()
-        for rawLine in text.split(whereSeparator: \\.isNewline) {
+        for rawLine in text.split(whereSeparator: \.isNewline) {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard line.hasPrefix("||"), line.hasSuffix("^"),
                   !line.contains("$"), !line.contains("*") else { continue }
