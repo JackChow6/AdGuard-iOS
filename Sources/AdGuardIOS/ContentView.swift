@@ -14,7 +14,7 @@ struct ContentView: View {
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
     @State private var isDNSLoading = false
     @StateObject private var systemDNS = SystemDNSSettings()
-    @Environment(\\.scenePhase) private var scenePhase
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
