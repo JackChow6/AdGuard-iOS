@@ -39,10 +39,16 @@ enum DNSFilterEngine {
     }
 
     static func blockedDomains() -> Set<String> {
-        if let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup),
-           let data = try? Data(contentsOf: folder.appendingPathComponent("dns-domains.json")),
-           let domains = try? JSONDecoder().decode([String].self, from: data) {
-            return Set(domains)
+        let fileManager = FileManager.default
+        let sharedURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
+            .appendingPathComponent("dns-domains.json")
+        let localURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("dns-domains.json")
+        for url in [sharedURL, Optional(localURL)].compactMap({ $0 }) {
+            if let data = try? Data(contentsOf: url),
+               let domains = try? JSONDecoder().decode([String].self, from: data) {
+                return Set(domains)
+            }
         }
         return Set(RuleEngine.starterDomains)
     }
@@ -58,12 +64,13 @@ enum DNSFilterEngine {
     }
 
     static func saveDomains(_ domains: Set<String>) throws {
-        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
-            throw NSError(domain: "AdGuardDNS", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "App Group 不可用；需要先配置签名能力。"])
-        }
         let data = try JSONEncoder().encode(domains.sorted())
-        try data.write(to: folder.appendingPathComponent("dns-domains.json"), options: .atomic)
+        let localURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("dns-domains.json")
+        try data.write(to: localURL, options: .atomic)
+        if let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
+            try data.write(to: shared.appendingPathComponent("dns-domains.json"), options: .atomic)
+        }
     }
 }
 
