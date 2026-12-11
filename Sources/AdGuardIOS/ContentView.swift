@@ -9,30 +9,61 @@ struct ContentView: View {
     @State private var sourceName = "内置规则"
     @State private var appGroupAvailable = false
     @State private var isEnabled = true
+    @State private var isProtectionBusy = false
     @State private var dnsTestDomain = "doubleclick.net"
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
     @State private var isDNSLoading = false
     @StateObject private var systemDNS = SystemDNSSettings()
+    @Environment(\\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    HStack(spacing: 14) {
-                        Image(systemName: "shield.lefthalf.filled")
-                            .font(.system(size: 34)).foregroundStyle(.tint)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Safari 内容拦截").font(.headline)
-                            Text(isEnabled ? "规则已准备，需在 Safari 设置中启用扩展" : "请在 Safari 设置中关闭扩展")
-                                .font(.caption).foregroundStyle(.secondary)
+                    VStack(spacing: 14) {
+                        ZStack {
+                            Circle()
+                                .fill(systemDNS.isEnabled ? Color.green.opacity(0.14) : Color.secondary.opacity(0.10))
+                                .frame(width: 132, height: 132)
+                            Image(systemName: systemDNS.isEnabled ? "shield.lefthalf.filled" : "shield")
+                                .font(.system(size: 58, weight: .medium))
+                                .foregroundStyle(systemDNS.isEnabled ? .green : .secondary)
                         }
-                        Spacer()
-                        Toggle("启用", isOn: $isEnabled).labelsHidden()
-                            .onChange(of: isEnabled) { value in
-                                if value { saveStarterRules() }
-                                else { message = "请在 设置 → Safari → 扩展 中关闭 AdGuard" }
+                        Text(systemDNS.isEnabled ? "系统防护已开启" : "系统防护未开启")
+                            .font(.title3.bold())
+                        Text(systemDNS.status)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button {
+                            Task {
+                                isProtectionBusy = true
+                                if systemDNS.isEnabled || systemDNS.isConfigured {
+                                    await systemDNS.removeConfiguration()
+                                } else {
+                                    await systemDNS.installAdGuardDNS()
+                                }
+                                await systemDNS.refresh()
+                                isProtectionBusy = false
                             }
-                    }.padding(.vertical, 6)
+                        } label: {
+                            HStack {
+                                if isProtectionBusy { ProgressView().tint(.white) }
+                                Text(isProtectionBusy ? "正在处理…" :
+                                     (systemDNS.isEnabled || systemDNS.isConfigured ? "关闭保护" : "一键开启保护"))
+                            }
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(systemDNS.isEnabled ? .red : .green)
+                        .disabled(isProtectionBusy)
+                        Text("首次开启时，iOS 会请求添加 DNS 配置，请在系统弹窗中允许。此功能使用系统加密 DNS，不是 VPN 隧道。")
+                            .font(.caption2).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
                 }
 
                 Section("规则状态") {
@@ -60,20 +91,11 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                Section("系统级加密 DNS") {
-                    Label(systemDNS.isEnabled ? "系统 DNS 已启用" : "系统 DNS 未启用",
+                Section("系统 DNS") {
+                    Label(systemDNS.isEnabled ? "加密 DNS 正在运行" : "加密 DNS 未运行",
                           systemImage: systemDNS.isEnabled ? "checkmark.shield.fill" : "shield")
                         .foregroundStyle(systemDNS.isEnabled ? .green : .secondary)
-                    Text(systemDNS.status).font(.caption).foregroundStyle(.secondary)
-                    Button("安装 AdGuard 系统 DoH 配置") {
-                        Task { await systemDNS.installAdGuardDNS() }
-                    }
-                    if systemDNS.isConfigured {
-                        Button("移除系统 DNS 配置", role: .destructive) {
-                            Task { await systemDNS.removeConfiguration() }
-                        }
-                    }
-                    Text("安装后还需到 设置 → 通用 → VPN 与设备管理 → DNS 中选择「AdGuard 加密 DNS」启用。此配置将系统 DNS 指向 AdGuard 公共加密 DNS 服务，过滤由该服务执行；不会把本 App 导入的自定义规则上传到该服务。")
+                    Text("通过 iOS Network Extension 的 DNS Settings API 管理系统加密 DNS。当前使用 AdGuard 公共 DNS 服务；本地导入的自定义规则尚未注入该服务。")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
 
@@ -111,6 +133,9 @@ struct ContentView: View {
                 appGroupAvailable = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: RuleEngine.appGroup) != nil
                 saveStarterRules()
                 await systemDNS.refresh()
+            }
+            .onChange(of: scenePhase) { _ in
+                Task { await systemDNS.refresh() }
             }
         }
     }
