@@ -37,12 +37,12 @@ jobs:
       - name: Commit published source list
         run: |
           set -euo pipefail
-          if git diff --quiet -- filters/adguard-original-dns-filter.txt; then
+          git add filters/adguard-original-dns-filter.txt
+          if git diff --cached --quiet; then
             echo "No changes to publish."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add filters/adguard-original-dns-filter.txt
           git commit -m "Publish original APK DNS filter list"
           git push
