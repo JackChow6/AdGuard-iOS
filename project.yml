@@ -9,7 +9,7 @@ settings:
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGNING_ALLOWED: NO
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "1"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   AdGuardIOS:
     type: application
@@ -18,6 +18,8 @@ targets:
       - path: Sources/AdGuardIOS
     dependencies:
       - target: SafariBlocker
+        embed: true
+      - target: PacketTunnel
         embed: true
     settings:
       base:
@@ -37,3 +39,17 @@ targets:
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
         CODE_SIGN_ENTITLEMENTS: Sources/SafariBlocker/SafariBlocker.entitlements
+  PacketTunnel:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Sources/PacketTunnel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.adguardios.PacketTunnel
+        INFOPLIST_FILE: Sources/PacketTunnel/Info.plist
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: Sources/PacketTunnel/PacketTunnel.entitlements
+        INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+        INFOPLIST_KEY_NSExtension_NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).PacketTunnelProvider"
