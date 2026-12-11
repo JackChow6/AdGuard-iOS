@@ -1,6 +1,11 @@
 name: Publish original APK DNS filter
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-original-filter.yml'
+      - 'Resources/AdGuard-Original-APK-Resources.zip'
   workflow_dispatch:
 
 permissions:
