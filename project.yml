@@ -44,6 +44,8 @@ targets:
     platform: iOS
     sources:
       - path: Sources/PacketTunnel
+    resources:
+      - path: Sources/PacketTunnel/Resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.adguardios.PacketTunnel
