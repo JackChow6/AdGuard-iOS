@@ -44,6 +44,8 @@ targets:
     platform: iOS
     sources:
       - path: Sources/PacketTunnel
+        excludes:
+          - Resources
     resources:
       - path: Sources/PacketTunnel/Resources
     settings:
