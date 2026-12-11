@@ -1,23 +1,323 @@
 import Foundation
 import NetworkExtension
+import Darwin
 
-/// Packet Tunnel extension entry point.
-/// The tunnel is deliberately fail-closed until DNS packet forwarding is implemented:
-/// activating an empty tunnel would either leak DNS or break connectivity.
+/// DNS-only packet tunnel. Only the synthetic DNS resolver addresses are routed
+/// into this extension; ordinary application traffic keeps using the normal network.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
+    private let workQueue = DispatchQueue(label: "com.example.adguardios.packet-tunnel")
+    private let dohURL = URL(string: "https://cloudflare-dns.com/dns-query")!
+    private var blockedDomains = Set<String>()
+    private var stopped = false
+
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
-        let error = NSError(
-            domain: "AdGuardPacketTunnel",
-            code: 1001,
-            userInfo: [NSLocalizedDescriptionKey:
-                "Packet Tunnel 已集成，但 DNS 数据包转发引擎尚未启用。为避免断网或虚假显示保护已开启，本版本不会启动空隧道。"]
-        )
-        completionHandler(error)
+        stopped = false
+        loadOriginalRules()
+
+        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
+        let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.255.0"])
+        ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "198.18.0.2",
+                                            subnetMask: "255.255.255.255")]
+        settings.ipv4Settings = ipv4
+
+        let ipv6 = NEIPv6Settings(addresses: ["fd00:adguard::1"], networkPrefixLengths: [64])
+        ipv6.includedRoutes = [NEIPv6Route(destinationAddress: "fd00:adguard::2",
+                                            networkPrefixLength: 128)]
+        settings.ipv6Settings = ipv6
+
+        let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:adguard::2"])
+        dns.matchDomains = [""]
+        settings.dnsSettings = dns
+        settings.mtu = 1500
+
+        setTunnelNetworkSettings(settings) { [weak self] error in
+            guard let self else { completionHandler(error); return }
+            if let error {
+                completionHandler(error)
+                return
+            }
+            completionHandler(nil)
+            self.readPackets()
+        }
     }
 
     override func stopTunnel(with reason: NEProviderStopReason,
                              completionHandler: @escaping () -> Void) {
+        stopped = true
         completionHandler()
+    }
+
+    private func loadOriginalRules() {
+        guard let url = Bundle.main.url(forResource: "filter_15", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            blockedDomains = []
+            return
+        }
+        var parsed = Set<String>()
+        for rawLine in text.split(whereSeparator: \\.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.hasPrefix("||"), line.hasSuffix("^"),
+                  !line.contains("$"), !line.contains("*") else { continue }
+            let host = String(line.dropFirst(2).dropLast()).lowercased()
+            guard !host.isEmpty, host.split(separator: ".").count >= 2,
+                  host.unicodeScalars.allSatisfy({
+                      CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-.").contains($0)
+                  }) else { continue }
+            parsed.insert(host)
+        }
+        blockedDomains = parsed
+    }
+
+    private func readPackets() {
+        guard !stopped else { return }
+        packetFlow.readPackets { [weak self] packets, protocols in
+            guard let self else { return }
+            for (packet, proto) in zip(packets, protocols) {
+                Task { await self.process(packet: packet, protocolNumber: proto.int32Value) }
+            }
+            self.readPackets()
+        }
+    }
+
+    private func process(packet: Data, protocolNumber: Int32) async {
+        guard !stopped, let parsed = parseUDP(packet: packet, protocolNumber: protocolNumber),
+              parsed.destinationPort == 53,
+              let question = parseDNSQuestion(parsed.payload) else { return }
+
+        let dnsResponse: Data
+        if isBlocked(question.name) {
+            dnsResponse = makeNXDomain(query: parsed.payload, questionEnd: question.endOffset)
+        } else {
+            do {
+                dnsResponse = try await forwardDoH(parsed.payload)
+            } catch {
+                // Fail closed for DNS: return SERVFAIL rather than leak a plaintext query.
+                dnsResponse = makeServerFailure(query: parsed.payload, questionEnd: question.endOffset)
+            }
+        }
+
+        guard let responsePacket = makeUDPResponse(
+            dns: dnsResponse,
+            sourceAddress: parsed.destinationAddress,
+            destinationAddress: parsed.sourceAddress,
+            sourcePort: parsed.destinationPort,
+            destinationPort: parsed.sourcePort,
+            ipv6: parsed.ipv6
+        ) else { return }
+
+        packetFlow.writePackets([responsePacket], withProtocols: [NSNumber(value: protocolNumber)])
+    }
+
+    private func isBlocked(_ hostname: String) -> Bool {
+        var host = hostname.lowercased()
+        if host.hasSuffix(".") { host.removeLast() }
+        var candidate = host
+        while !candidate.isEmpty {
+            if blockedDomains.contains(candidate) { return true }
+            guard let dot = candidate.firstIndex(of: ".") else { break }
+            candidate = String(candidate[candidate.index(after: dot)...])
+        }
+        return false
+    }
+
+    private func forwardDoH(_ query: Data) async throws -> Data {
+        var request = URLRequest(url: dohURL)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 8
+        request.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/dns-message", forHTTPHeaderField: "Accept")
+        request.httpBody = query
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode), data.count >= 12 else {
+            throw URLError(.badServerResponse)
+        }
+        return data
+    }
+
+    private struct ParsedUDP {
+        let ipv6: Bool
+        let sourceAddress: Data
+        let destinationAddress: Data
+        let sourcePort: UInt16
+        let destinationPort: UInt16
+        let payload: Data
+    }
+
+    private func parseUDP(packet: Data, protocolNumber: Int32) -> ParsedUDP? {
+        if protocolNumber == AF_INET {
+            guard packet.count >= 28, packet[0] >> 4 == 4 else { return nil }
+            let ipHeaderLength = Int(packet[0] & 0x0f) * 4
+            guard ipHeaderLength >= 20, packet.count >= ipHeaderLength + 8,
+                  packet[9] == 17 else { return nil }
+            let fragment = read16(packet, 6)
+            guard fragment & 0x1fff == 0 else { return nil }
+            let totalLength = Int(read16(packet, 2))
+            guard totalLength >= ipHeaderLength + 8, totalLength <= packet.count else { return nil }
+            let udpOffset = ipHeaderLength
+            let udpLength = Int(read16(packet, udpOffset + 4))
+            guard udpLength >= 8, udpOffset + udpLength <= totalLength else { return nil }
+            return ParsedUDP(ipv6: false,
+                             sourceAddress: packet.subdata(in: 12..<16),
+                             destinationAddress: packet.subdata(in: 16..<20),
+                             sourcePort: read16(packet, udpOffset),
+                             destinationPort: read16(packet, udpOffset + 2),
+                             payload: packet.subdata(in: (udpOffset + 8)..<(udpOffset + udpLength)))
+        }
+
+        if protocolNumber == AF_INET6 {
+            guard packet.count >= 48, packet[0] >> 4 == 6, packet[6] == 17 else { return nil }
+            let payloadLength = Int(read16(packet, 4))
+            guard payloadLength >= 8, 40 + payloadLength <= packet.count else { return nil }
+            let udpLength = Int(read16(packet, 44))
+            guard udpLength >= 8, udpLength <= payloadLength else { return nil }
+            return ParsedUDP(ipv6: true,
+                             sourceAddress: packet.subdata(in: 8..<24),
+                             destinationAddress: packet.subdata(in: 24..<40),
+                             sourcePort: read16(packet, 40),
+                             destinationPort: read16(packet, 42),
+                             payload: packet.subdata(in: 48..<(40 + udpLength)))
+        }
+        return nil
+    }
+
+    private func parseDNSQuestion(_ dns: Data) -> (name: String, endOffset: Int)? {
+        guard dns.count >= 17, read16(dns, 4) > 0 else { return nil }
+        var offset = 12
+        var labels = [String]()
+        while offset < dns.count {
+            let length = Int(dns[offset])
+            offset += 1
+            if length == 0 { break }
+            // DNS question names in client queries should be uncompressed.
+            guard length < 64, offset + length <= dns.count else { return nil }
+            guard let label = String(data: dns.subdata(in: offset..<(offset + length)), encoding: .ascii) else { return nil }
+            labels.append(label)
+            offset += length
+        }
+        guard offset + 4 <= dns.count else { return nil }
+        return (labels.joined(separator: ".").lowercased(), offset + 4)
+    }
+
+    private func makeNXDomain(query: Data, questionEnd: Int) -> Data {
+        makeErrorDNS(query: query, questionEnd: questionEnd, rcode: 3)
+    }
+
+    private func makeServerFailure(query: Data, questionEnd: Int) -> Data {
+        makeErrorDNS(query: query, questionEnd: questionEnd, rcode: 2)
+    }
+
+    private func makeErrorDNS(query: Data, questionEnd: Int, rcode: UInt16) -> Data {
+        guard query.count >= 12, questionEnd >= 12, questionEnd <= query.count else { return Data() }
+        var response = Data(query.prefix(questionEnd))
+        let originalFlags = read16(query, 2)
+        let flags = UInt16(0x8000) | (originalFlags & 0x0100) | 0x0080 | rcode
+        write16(flags, into: &response, at: 2)
+        write16(1, into: &response, at: 4)
+        write16(0, into: &response, at: 6)
+        write16(0, into: &response, at: 8)
+        write16(0, into: &response, at: 10)
+        return response
+    }
+
+    private func makeUDPResponse(dns: Data, sourceAddress: Data, destinationAddress: Data,
+                                 sourcePort: UInt16, destinationPort: UInt16,
+                                 ipv6: Bool) -> Data? {
+        guard !dns.isEmpty, sourceAddress.count == (ipv6 ? 16 : 4),
+              destinationAddress.count == (ipv6 ? 16 : 4),
+              dns.count + 8 <= 65507 else { return nil }
+        let udpLength = dns.count + 8
+        var udp = Data()
+        append16(sourcePort, to: &udp)
+        append16(destinationPort, to: &udp)
+        append16(UInt16(udpLength), to: &udp)
+        append16(0, to: &udp)
+        udp.append(dns)
+
+        var packet = Data()
+        if ipv6 {
+            packet.append(contentsOf: [0x60, 0, 0, 0])
+            append16(UInt16(udpLength), to: &packet)
+            packet.append(contentsOf: [17, 64])
+            packet.append(sourceAddress)
+            packet.append(destinationAddress)
+            let checksum = transportChecksumIPv6(source: sourceAddress, destination: destinationAddress, payload: udp)
+            write16(checksum, into: &udp, at: 6)
+            packet.removeAll(keepingCapacity: true)
+            packet.append(contentsOf: [0x60, 0, 0, 0])
+            append16(UInt16(udpLength), to: &packet)
+            packet.append(contentsOf: [17, 64])
+            packet.append(sourceAddress)
+            packet.append(destinationAddress)
+            packet.append(udp)
+        } else {
+            let totalLength = 20 + udpLength
+            packet.append(contentsOf: [0x45, 0])
+            append16(UInt16(totalLength), to: &packet)
+            append16(0, to: &packet)
+            append16(0x4000, to: &packet)
+            packet.append(contentsOf: [64, 17])
+            append16(0, to: &packet)
+            packet.append(sourceAddress)
+            packet.append(destinationAddress)
+            let ipChecksum = internetChecksum(packet)
+            write16(ipChecksum, into: &packet, at: 10)
+            let checksum = transportChecksumIPv4(source: sourceAddress, destination: destinationAddress, payload: udp)
+            write16(checksum, into: &udp, at: 6)
+            packet.append(udp)
+        }
+        return packet
+    }
+
+    private func transportChecksumIPv4(source: Data, destination: Data, payload: Data) -> UInt16 {
+        var pseudo = Data()
+        pseudo.append(source); pseudo.append(destination)
+        pseudo.append(contentsOf: [0, 17])
+        append16(UInt16(payload.count), to: &pseudo)
+        pseudo.append(payload)
+        return internetChecksum(pseudo)
+    }
+
+    private func transportChecksumIPv6(source: Data, destination: Data, payload: Data) -> UInt16 {
+        var pseudo = Data()
+        pseudo.append(source); pseudo.append(destination)
+        append32(UInt32(payload.count), to: &pseudo)
+        pseudo.append(contentsOf: [0, 0, 0, 17])
+        pseudo.append(payload)
+        return internetChecksum(pseudo)
+    }
+
+    private func internetChecksum(_ data: Data) -> UInt16 {
+        var sum: UInt32 = 0
+        var index = 0
+        while index + 1 < data.count {
+            sum += UInt32(read16(data, index))
+            index += 2
+        }
+        if index < data.count { sum += UInt32(data[index]) << 8 }
+        while (sum >> 16) != 0 { sum = (sum & 0xffff) + (sum >> 16) }
+        return ~UInt16(sum & 0xffff)
+    }
+
+    private func read16(_ data: Data, _ offset: Int) -> UInt16 {
+        (UInt16(data[offset]) << 8) | UInt16(data[offset + 1])
+    }
+
+    private func write16(_ value: UInt16, into data: inout Data, at offset: Int) {
+        data[offset] = UInt8((value >> 8) & 0xff)
+        data[offset + 1] = UInt8(value & 0xff)
+    }
+
+    private func append16(_ value: UInt16, to data: inout Data) {
+        data.append(UInt8((value >> 8) & 0xff))
+        data.append(UInt8(value & 0xff))
+    }
+
+    private func append32(_ value: UInt32, to data: inout Data) {
+        data.append(UInt8((value >> 24) & 0xff))
+        data.append(UInt8((value >> 16) & 0xff))
+        data.append(UInt8((value >> 8) & 0xff))
+        data.append(UInt8(value & 0xff))
     }
 }
