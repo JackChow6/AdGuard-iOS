@@ -93,6 +93,14 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
+                Section("真正的 VPN 隧道") {
+                    Label("Packet Tunnel 扩展已加入工程", systemImage: "network.badge.shield.half.filled")
+                    Text("当前已建立 NEPacketTunnelProvider 扩展与 VPN 配置管理代码，但 DNS 数据包解析、过滤及 DoH 回包引擎尚未完成，因此暂不开放启动，避免出现 VPN 显示已连接却没有实际过滤、甚至导致断网的情况。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("下一步：实现 IPv4/IPv6 DNS 数据包处理、DNS 报文解析、原 APK 域名规则匹配与 DoH 转发，再进行设备实测。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+
                 Section("系统 DNS") {
                     Label(systemDNS.isEnabled ? "加密 DNS 正在运行" : "加密 DNS 未运行",
                           systemImage: systemDNS.isEnabled ? "checkmark.shield.fill" : "shield")
