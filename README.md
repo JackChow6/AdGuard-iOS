@@ -11,6 +11,13 @@ This repository is a native iOS reimplementation effort based on the supplied An
 - DNS domain-suffix matching and an in-app DNS-over-HTTPS diagnostic lookup.
 - A system DNS configuration manager using Apple's `NEDNSSettingsManager`.
 
+## Packet Tunnel development status
+
+- Added a dedicated `PacketTunnel` app-extension target based on `NEPacketTunnelProvider` and requested the `packet-tunnel-provider` entitlement.
+- Added VPN configuration management scaffolding in the app.
+- The provider intentionally fails closed until IPv4/IPv6 DNS packet parsing, local rule evaluation, and encrypted upstream forwarding are implemented. It does not yet provide a working VPN and must not be presented as active protection.
+- Apple must authorize the Network Extension entitlement in the provisioning/signing environment. Re-signing with a third-party signing tool cannot guarantee this entitlement.
+
 ## Current limitations
 
 - Full AdGuard/uBlock syntax, advanced modifiers, scriptlets, redirects, procedural cosmetic rules, and complete exception precedence are not implemented.
