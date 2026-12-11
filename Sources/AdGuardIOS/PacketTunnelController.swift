@@ -22,7 +22,7 @@ final class PacketTunnelController: ObservableObject {
             isConnected = manager.connection.status == .connected || manager.connection.status == .connecting
             status = statusText(manager.connection.status)
         } catch {
-            status = "读取 VPN 配置失败：\\(error.localizedDescription)"
+            status = "读取 VPN 配置失败：\(error.localizedDescription)"
         }
     }
 
@@ -44,7 +44,7 @@ final class PacketTunnelController: ObservableObject {
             status = "正在请求启动 Packet Tunnel…"
             await refresh()
         } catch {
-            status = "VPN 启动失败：\\(error.localizedDescription)"
+            status = "VPN 启动失败：\(error.localizedDescription)"
         }
     }
 
