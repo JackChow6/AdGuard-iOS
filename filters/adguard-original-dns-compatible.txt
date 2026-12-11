@@ -1,0 +1,2 @@
+! Extracted from the original APK filter_15.txt. Only exact domain rules are included.
+
