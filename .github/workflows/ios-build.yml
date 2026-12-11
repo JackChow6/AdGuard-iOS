@@ -12,6 +12,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Import original APK resources and generate Safari rules
+        run: |
+          mkdir -p Sources/AdGuardIOS/Resources
+          unzip -oq Resources/AdGuard-Original-APK-Resources.zip -d /tmp/adguard-apk
+          cp /tmp/adguard-apk/apk_original/filter_15.txt Sources/AdGuardIOS/Resources/filter_15.txt
+          cp /tmp/adguard-apk/apk_original/filters.json Sources/AdGuardIOS/Resources/filters.json
+          cp /tmp/adguard-apk/apk_original/dns_providers.json Sources/AdGuardIOS/Resources/dns_providers.json
+          cp /tmp/adguard-apk/apk_original/main_dns_providers.json Sources/AdGuardIOS/Resources/main_dns_providers.json
+          python3 scripts/generate_safari_rules.py
+
       - name: Generate Xcode project
         run: xcodegen generate
       - name: Build simulator app
