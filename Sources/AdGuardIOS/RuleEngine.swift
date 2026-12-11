@@ -132,7 +132,7 @@ enum RuleEngine {
         var rules = limitedDomains.map { domain in
             BlockerRule(
                 trigger: .init(
-                    urlFilter: "(^|//|\\\\.)" + NSRegularExpression.escapedPattern(for: domain) + "([/:?#]|$)",
+                    urlFilter: "(^|//|\\.)" + NSRegularExpression.escapedPattern(for: domain) + "([/:?#]|$)",
                     resourceType: resourceTypes,
                     ifDomain: nil
                 ),
@@ -145,7 +145,7 @@ enum RuleEngine {
         rules += exceptions.sorted().map { domain in
             BlockerRule(
                 trigger: .init(
-                    urlFilter: "(^|//|\\\\.)" + NSRegularExpression.escapedPattern(for: domain) + "([/:?#]|$)",
+                    urlFilter: "(^|//|\\.)" + NSRegularExpression.escapedPattern(for: domain) + "([/:?#]|$)",
                     resourceType: resourceTypes,
                     ifDomain: nil
                 ),
@@ -170,7 +170,7 @@ enum RuleEngine {
 
     private static func isSafeCSSSelector(_ selector: String) -> Bool {
         guard !selector.isEmpty, selector.count <= 1000,
-              !selector.contains("\\n"), !selector.contains("\\r"),
+              !selector.contains("\n"), !selector.contains("\r"),
               !selector.contains("{"), !selector.contains("}") else { return false }
         return true
     }
@@ -198,6 +198,6 @@ enum RuleEngine {
     }
 
     static func starterRules() -> [BlockerRule] {
-        build(from: starterDomains.joined(separator: "\\n")).rules
+        build(from: starterDomains.joined(separator: "\n")).rules
     }
 }
