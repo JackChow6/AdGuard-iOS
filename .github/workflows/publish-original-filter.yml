@@ -1,0 +1,43 @@
+name: Publish original APK DNS filter
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract the untouched DNS filter from the original APK resource archive
+        run: |
+          set -euo pipefail
+          test -f Resources/AdGuard-Original-APK-Resources.zip
+          mkdir -p /tmp/apk-resources filters
+          unzip -oq Resources/AdGuard-Original-APK-Resources.zip -d /tmp/apk-resources
+          src=/tmp/apk-resources/apk_original/filter_15.txt
+          test -s "$src"
+          cp "$src" filters/adguard-original-dns-filter.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("filters/adguard-original-dns-filter.txt")
+          lines = p.read_text(encoding="utf-8").splitlines()
+          active = [x.strip() for x in lines if x.strip() and not x.lstrip().startswith(("!", "#"))]
+          domain = sum(x.startswith("||") and x.endswith("^") for x in active)
+          network = sum("$network" in x for x in active)
+          print(f"Published source unchanged: {len(lines)} lines; {len(active)} active rules; {domain} domain rules; {network} rules containing $network")
+          PY
+      - name: Commit published source list
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- filters/adguard-original-dns-filter.txt; then
+            echo "No changes to publish."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add filters/adguard-original-dns-filter.txt
+          git commit -m "Publish original APK DNS filter list"
+          git push
