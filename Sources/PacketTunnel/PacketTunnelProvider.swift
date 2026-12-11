@@ -5,7 +5,6 @@ import Darwin
 /// DNS-only packet tunnel. Only the synthetic DNS resolver addresses are routed
 /// into this extension; ordinary application traffic keeps using the normal network.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private let workQueue = DispatchQueue(label: "com.example.adguardios.packet-tunnel")
     private let dohURL = URL(string: "https://cloudflare-dns.com/dns-query")!
     private var blockedDomains = Set<String>()
     private var stopped = false
@@ -13,7 +12,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
         stopped = false
-        loadOriginalRules()
+        guard loadOriginalRules() else {
+            completionHandler(NSError(domain: "AdGuardPacketTunnel", code: 1002,
+                                      userInfo: [NSLocalizedDescriptionKey:
+                                        "未能从扩展包读取 APK 原始 DNS 规则文件 filter_15.txt，已阻止启动以免出现无规则保护。"]))
+            return
+        }
 
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.255.0"])
@@ -48,11 +52,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         completionHandler()
     }
 
-    private func loadOriginalRules() {
+    private func loadOriginalRules() -> Bool {
         guard let url = Bundle.main.url(forResource: "filter_15", withExtension: "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8) else {
             blockedDomains = []
-            return
+            return false
         }
         var parsed = Set<String>()
         for rawLine in text.split(whereSeparator: \.isNewline) {
@@ -67,6 +71,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             parsed.insert(host)
         }
         blockedDomains = parsed
+        return !parsed.isEmpty
     }
 
     private func readPackets() {
@@ -152,7 +157,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard ipHeaderLength >= 20, packet.count >= ipHeaderLength + 8,
                   packet[9] == 17 else { return nil }
             let fragment = read16(packet, 6)
-            guard fragment & 0x1fff == 0 else { return nil }
+            guard fragment & 0x3fff == 0 else { return nil }
             let totalLength = Int(read16(packet, 2))
             guard totalLength >= ipHeaderLength + 8, totalLength <= packet.count else { return nil }
             let udpOffset = ipHeaderLength
