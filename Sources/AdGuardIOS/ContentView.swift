@@ -167,7 +167,10 @@ struct ContentView: View {
                 await packetTunnel.refresh()
             }
             .onChange(of: scenePhase) { _ in
-                Task { await systemDNS.refresh() }
+                Task {
+                    await systemDNS.refresh()
+                    await packetTunnel.refresh()
+                }
             }
         }
     }
