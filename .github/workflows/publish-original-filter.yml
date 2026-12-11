@@ -27,17 +27,21 @@ jobs:
           cp "$src" filters/adguard-original-dns-filter.txt
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("filters/adguard-original-dns-filter.txt")
-          lines = p.read_text(encoding="utf-8").splitlines()
+          import re
+          source = Path("filters/adguard-original-dns-filter.txt")
+          lines = source.read_text(encoding="utf-8").splitlines()
           active = [x.strip() for x in lines if x.strip() and not x.lstrip().startswith(("!", "#"))]
-          domain = sum(x.startswith("||") and x.endswith("^") for x in active)
+          domain_rules = list(dict.fromkeys(x for x in active if re.fullmatch(r"\\|\\|[A-Za-z0-9.-]+\\^", x)))
+          Path("filters/adguard-original-dns-compatible.txt").write_text(
+              "! Extracted from the original APK filter_15.txt. Only exact domain rules are included.\n"
+              + "\n".join(domain_rules) + "\n", encoding="utf-8")
           network = sum("$network" in x for x in active)
-          print(f"Published source unchanged: {len(lines)} lines; {len(active)} active rules; {domain} domain rules; {network} rules containing $network")
+          print(f"Original source: {len(lines)} lines; {len(active)} active rules; {len(domain_rules)} unique exact domain rules; {network} $network rules excluded from DNS-compatible list.")
           PY
       - name: Commit published source list
         run: |
           set -euo pipefail
-          git add filters/adguard-original-dns-filter.txt
+          git add filters/adguard-original-dns-filter.txt filters/adguard-original-dns-compatible.txt
           if git diff --cached --quiet; then
             echo "No changes to publish."
             exit 0
