@@ -48,3 +48,30 @@ This note records facts verified from the user-supplied `base.apk`. It is an imp
 4. Evaluate the Network Extension route and its entitlement requirements before promising device-wide filtering.
 5. Reimplement compatible user-script behavior as a Safari Web Extension where technically and legally appropriate.
 6. Replace placeholder identifiers, configure signing, and verify the IPA on a physical device.
+
+## Additional feature areas found in the APK resources and DEX strings
+
+The APK resource table includes dedicated screens or layouts for:
+
+- Main dashboard and onboarding.
+- HTTPS filtering and CA-certificate status/installation.
+- DNS filtering, DNS providers, custom DNS, and DNS filter details.
+- Custom filters, filter details, filter search, user filters, and whitelist management.
+- Filtering log and individual log details.
+- App management and per-app firewall settings.
+- Outbound proxy configuration.
+- Stealth mode, protection level, automation, and battery settings.
+- Userscripts, assistant, updates, licensing/activation, and support/about screens.
+
+DEX strings also contain references to TPROXY rules, IPv6 proxy initialization, certificate generation, DNS proxy startup, filter subscriptions, and application-level filtering. These findings indicate the original Android app has a much broader surface than a simple DNS blocker.
+
+## Priority mapping for the iOS rebuild
+
+1. **Safari ad/content filtering:** continue the native Safari Content Blocker and Safari Web Extension implementation.
+2. **Encrypted DNS:** retain the current diagnostic/configuration UI, but do not label it as custom-rule device-wide filtering.
+3. **HTTPS filtering / certificate interception:** treat as a separate feasibility study. iOS app sandboxing and platform trust restrictions prevent a direct port of Android's certificate interception model.
+4. **Per-app firewall and TPROXY:** no direct equivalent for an ordinary iOS app; investigate only supported Network Extension configurations and their entitlements.
+5. **Outbound proxy:** evaluate supported system VPN/packet-tunnel APIs; do not assume an app can transparently proxy all device traffic.
+6. **Userscripts:** implement only compatible scripts through a Safari Web Extension. The APK's bundled scripts are not copied into the iOS app as executable code.
+
+The exact Android package name, version, permissions, and activity manifest still require decoding the binary `AndroidManifest.xml` and resource table. The layout names and DEX strings above are verified clues, not a complete manifest reconstruction.
