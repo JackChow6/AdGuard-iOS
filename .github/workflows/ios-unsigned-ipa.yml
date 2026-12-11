@@ -16,13 +16,17 @@ jobs:
 
       - name: Import original APK resources and generate Safari rules
         run: |
-          mkdir -p Sources/AdGuardIOS/Resources
-          unzip -oq Resources/AdGuard-Original-APK-Resources.zip -d /tmp/adguard-apk
-          cp /tmp/adguard-apk/apk_original/filter_15.txt Sources/AdGuardIOS/Resources/filter_15.txt
-          cp /tmp/adguard-apk/apk_original/filters.json Sources/AdGuardIOS/Resources/filters.json
-          cp /tmp/adguard-apk/apk_original/dns_providers.json Sources/AdGuardIOS/Resources/dns_providers.json
-          cp /tmp/adguard-apk/apk_original/main_dns_providers.json Sources/AdGuardIOS/Resources/main_dns_providers.json
-          python3 scripts/generate_safari_rules.py
+          if [ -f Resources/AdGuard-Original-APK-Resources.zip ]; then
+            mkdir -p Sources/AdGuardIOS/Resources
+            unzip -oq Resources/AdGuard-Original-APK-Resources.zip -d /tmp/adguard-apk
+            cp /tmp/adguard-apk/apk_original/filter_15.txt Sources/AdGuardIOS/Resources/filter_15.txt
+            cp /tmp/adguard-apk/apk_original/filters.json Sources/AdGuardIOS/Resources/filters.json
+            cp /tmp/adguard-apk/apk_original/dns_providers.json Sources/AdGuardIOS/Resources/dns_providers.json
+            cp /tmp/adguard-apk/apk_original/main_dns_providers.json Sources/AdGuardIOS/Resources/main_dns_providers.json
+            python3 scripts/generate_safari_rules.py
+          else
+            echo 'Original APK resource archive not present; keeping the currently committed Safari rules.'
+          fi
 
       - name: Generate Xcode project
         run: xcodegen generate
