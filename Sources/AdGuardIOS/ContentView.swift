@@ -56,7 +56,7 @@ struct ContentView: View {
                             Text(isLoading ? "正在下载…" : "下载并应用规则")
                         }
                     }.disabled(isLoading || !filterURL.lowercased().hasPrefix("https://"))
-                    Text("目前支持 hosts 格式和简单的 ||域名^ 规则。CSS 隐藏、例外规则及复杂脚本规则尚未支持。")
+                    Text("目前支持 hosts、简单的 ||域名^、@@||域名^ 例外及 domain##selector 基础 CSS 隐藏规则。复杂修饰符、脚本规则和高级例外优先级尚未支持。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
