@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
     @State private var isDNSLoading = false
     @StateObject private var systemDNS = SystemDNSSettings()
+    @StateObject private var packetTunnel = PacketTunnelController()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -93,11 +94,31 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                Section("真正的 VPN 隧道") {
-                    Label("Packet Tunnel 扩展已加入工程", systemImage: "network.badge.shield.half.filled")
-                    Text("当前已建立 NEPacketTunnelProvider 扩展与 VPN 配置管理代码，但 DNS 数据包解析、过滤及 DoH 回包引擎尚未完成，因此暂不开放启动，避免出现 VPN 显示已连接却没有实际过滤、甚至导致断网的情况。")
+                Section("VPN 隧道（DNS 过滤）") {
+                    Label(packetTunnel.status,
+                          systemImage: packetTunnel.isConnected ? "lock.shield.fill" : "network")
+                        .foregroundStyle(packetTunnel.isConnected ? .green : .secondary)
+                    Button {
+                        Task {
+                            if packetTunnel.isConnected {
+                                await packetTunnel.stop()
+                            } else {
+                                await packetTunnel.configureAndStart()
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            if packetTunnel.isBusy { ProgressView() }
+                            Text(packetTunnel.isBusy ? "正在处理…" : (packetTunnel.isConnected ? "停止 VPN" : "配置并启动 VPN"))
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(packetTunnel.isConnected ? .red : .blue)
+                    .disabled(packetTunnel.isBusy)
+                    Text("此隧道仅接管系统发往虚拟 DNS 地址的 UDP/53 查询，匹配 APK 原始 DNS 规则后通过 Cloudflare DoH 转发。普通网络流量不经过隧道；当前不支持 DNS-over-TCP、IPv6 扩展头和分片 DNS 包。")
                         .font(.caption).foregroundStyle(.secondary)
-                    Text("下一步：实现 IPv4/IPv6 DNS 数据包处理、DNS 报文解析、原 APK 域名规则匹配与 DoH 转发，再进行设备实测。")
+                    Text("首次启动需要 iOS 授权添加 VPN 配置。若签名没有 Apple 授权的 packet-tunnel-provider 权限，系统会拒绝启动。")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
 
@@ -143,6 +164,7 @@ struct ContentView: View {
                 appGroupAvailable = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: RuleEngine.appGroup) != nil
                 saveStarterRules()
                 await systemDNS.refresh()
+                await packetTunnel.refresh()
             }
             .onChange(of: scenePhase) { _ in
                 Task { await systemDNS.refresh() }
