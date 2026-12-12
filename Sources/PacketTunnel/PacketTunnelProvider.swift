@@ -14,6 +14,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var originalRuleText = ""
     private var engineController: TunnelEngineController?
     private var nativeEngineEnabled = false
+    private var experimentalIPv4Blocking = false
 
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
@@ -26,6 +27,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
 
         nativeEngineEnabled = (options?["experimentalNativeEngine"] as? NSNumber)?.boolValue == true
+        experimentalIPv4Blocking = (options?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true
         if nativeEngineEnabled {
             let controller = TunnelEngineController(ruleText: originalRuleText)
             engineController = controller
@@ -70,7 +72,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         // Explicit opt-in only: interpret original IPv4 literals as destination addresses.
         // This experimental interpretation has not been verified against the Android engine.
-        if (options?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true {
+        if experimentalIPv4Blocking && !nativeEngineEnabled {
             ipv4.includedRoutes = (ipv4.includedRoutes ?? []) + originalNetworkIPv4.sorted().map {
                 NEIPv4Route(destinationAddress: $0, subnetMask: "255.255.255.255")
             }
@@ -172,12 +174,22 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             for (packet, proto) in zip(packets, protocols) {
                 if self.isSyntheticDNS(packet: packet, protocolNumber: proto.int32Value) {
                     Task { await self.process(packet: packet, protocolNumber: proto.int32Value) }
+                } else if self.experimentalIPv4Blocking && self.matchesOriginalIPv4(packet, family: proto.int32Value) {
+                    continue
                 } else if self.nativeEngineEnabled {
                     self.engineController?.forwardPackets([packet], protocols: [proto])
                 }
             }
             self.readPackets()
         }
+    }
+
+    private func matchesOriginalIPv4(_ packet: Data, family: Int32) -> Bool {
+        guard family == AF_INET, packet.count >= 20, let first = packet.first,
+              first >> 4 == 4, Int(first & 15) * 4 >= 20,
+              packet.count >= Int(first & 15) * 4 else { return false }
+        let destination = packet.dropFirst(16).prefix(4).map { String($0) }.joined(separator: ".")
+        return originalNetworkIPv4.contains(destination)
     }
 
     private func isSyntheticDNS(packet: Data, protocolNumber: Int32) -> Bool {
