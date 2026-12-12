@@ -1,0 +1,27 @@
+name: Forwarding Engine Source Build
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/forwarding-engine-probe.yml'
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Build tunnel from tagged source
+        run: |
+          git clone --recursive --branch 2.21.0 https://github.com/heiher/hev-socks5-tunnel.git tunnel
+          cd tunnel
+          git rev-parse HEAD
+          git submodule status --recursive
+          ./build-apple.sh
+          find . -name '*.xcframework' -print
+          test -n "$(find . -name 'HevSocks5Tunnel.xcframework' -print -quit)"
+      - name: Build local SOCKS server from tagged source
+        run: |
+          git clone --recursive --branch 2.11.1 https://github.com/heiher/hev-socks5-server.git server
+          cd server
+          git rev-parse HEAD
+          git submodule status --recursive
+          ./build-apple.sh
+          test -n "$(find . -name 'HevSocks5Server.xcframework' -print -quit)"
