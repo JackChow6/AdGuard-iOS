@@ -121,7 +121,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
         }
 
-        guard let responsePacket = makeUDPResponse(
+        guard !stopped, let responsePacket = makeUDPResponse(
             dns: dnsResponse,
             sourceAddress: parsed.destinationAddress,
             destinationAddress: parsed.sourceAddress,
@@ -159,7 +159,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         request.httpBody = query
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode), data.count >= 12 else {
+              (200...299).contains(http.statusCode), data.count >= 12,
+              query.count >= 12,
+              data[0] == query[0], data[1] == query[1],
+              data[2] & 0x80 != 0 else {
             throw URLError(.badServerResponse)
         }
         return data
