@@ -18,6 +18,7 @@ def main():
         raise SystemExit(f"Missing original APK filter: {SOURCE}")
     domains = set()
     unsupported = 0
+    network_patterns = {}
     inventory = {"domain": 0, "exception": 0, "network": 0, "cosmetic": 0, "other": 0}
     for raw in SOURCE.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
@@ -38,6 +39,10 @@ def main():
         unsupported += 1
         if "$network" in line:
             inventory["network"] += 1
+            pattern, _, modifiers = line.partition("$")
+            kind = ("wildcard-port" if pattern.startswith("*:") else "other-network")
+            key = kind + " $" + modifiers
+            network_patterns[key] = network_patterns.get(key, 0) + 1
         elif line.startswith("@@"):
             inventory["exception"] += 1
         elif any(marker in line for marker in ("##", "#@#", "#$#", "#?#")):
@@ -59,6 +64,7 @@ def main():
                 },
                 "action": {"type": "block"}
             })
+    print("Original APK network syntax inventory: " + json.dumps(network_patterns, sort_keys=True))
     print("Original APK rule inventory: " + json.dumps(inventory, sort_keys=True))
     print(f"Unique translated domains: {len(domains)}")
     OUTPUT.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
