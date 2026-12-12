@@ -9,6 +9,8 @@ final class TunnelEngineController {
     private var bridge: TunnelPacketBridge?
     private var generation = 0
     private var busy = false
+    private var engine: NativeTunnelEngine?
+    private var engineStarted = false
 
     init(ruleText: String) {
         listener = SOCKS5LocalListener(policy: OriginalPortPolicy(ruleText: ruleText))
@@ -39,6 +41,7 @@ final class TunnelEngineController {
                         let pair = try TunnelSocketPair()
                         self.pair = pair
                         self.bridge = TunnelPacketBridge(flow: flow, pair: pair)
+                        self.preparedConfig = config
                         completion(.success((pair, config)))
                     } catch {
                         self.busy = true
@@ -51,6 +54,52 @@ final class TunnelEngineController {
                     }
                 }
             }
+        }
+    }
+
+
+    // Starts HEV against the socketpair engine endpoint. This does not change
+    // NetworkExtension routes; the provider must opt in separately after tests.
+    func startPrepared(completion: @escaping (Result<Void, Error>) -> Void) {
+        queue.async {
+            guard !self.busy, let pair = self.pair, let bridge = self.bridge,
+                  let config = self.preparedConfig, self.engine == nil else {
+                completion(.failure(NSError(domain: "TunnelEngineController", code: 4)))
+                return
+            }
+            self.busy = true
+            let engine = NativeTunnelEngine()
+            self.engine = engine
+            do {
+                try engine.start(configuration: config, tunFileDescriptor: pair.engineFD) { result in
+                    self.queue.async {
+                        self.engineStarted = false
+                        if result != 0 {
+                            self.busy = false
+                            completion(.failure(NSError(domain: "TunnelEngineController", code: Int(result))))
+                        }
+                    }
+                }
+                self.engineStarted = true
+                bridge.start()
+                self.busy = false
+                completion(.success(()))
+            } catch {
+                self.engine = nil
+                self.busy = false
+                completion(.failure(error))
+            }
+        }
+    }
+
+    private var preparedConfig: String?
+
+    func stopEngine(completion: @escaping () -> Void) {
+        queue.async {
+            self.engine?.stop()
+            self.engine = nil
+            self.engineStarted = false
+            self.releasePreparedResources(completion: completion)
         }
     }
 
@@ -67,6 +116,7 @@ final class TunnelEngineController {
                         if token == self.generation {
                             self.bridge = nil
                             self.pair = nil
+                            self.preparedConfig = nil
                             self.busy = false
                         }
                         completion()
