@@ -11,7 +11,8 @@ final class TunnelEngineController {
     private var busy = false
     private var engine: NativeTunnelEngine?
     private var engineStarted = false
-    private var engineStopCompletion: (() -> Void)?
+    private var stopCompletions: [() -> Void] = []
+    private var releasing = false
     private var unexpectedExitHandler: ((Error) -> Void)?
 
     init(ruleText: String) {
@@ -21,7 +22,7 @@ final class TunnelEngineController {
     func prepare(flow: NEPacketTunnelFlow,
                  completion: @escaping (Result<(TunnelSocketPair, String), Error>) -> Void) {
         queue.async {
-            guard !self.busy, self.pair == nil else {
+            guard !self.busy, !self.releasing, self.pair == nil else {
                 completion(.failure(NSError(domain: "TunnelEngineController", code: 1)))
                 return
             }
@@ -65,7 +66,7 @@ final class TunnelEngineController {
     func startPrepared(onUnexpectedExit: @escaping (Error) -> Void = { _ in },
                         completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
-            guard !self.busy, let pair = self.pair, let bridge = self.bridge,
+            guard !self.busy, !self.releasing, let pair = self.pair, let bridge = self.bridge,
                   let config = self.preparedConfig, self.engine == nil else {
                 completion(.failure(NSError(domain: "TunnelEngineController", code: 4)))
                 return
@@ -79,17 +80,15 @@ final class TunnelEngineController {
                     self.queue.async {
                         self.engineStarted = false
                         self.engine = nil
-                        if let stopped = self.engineStopCompletion {
-                            self.engineStopCompletion = nil
-                            stopped()
-                        }
-                        if result != 0, self.engineStopCompletion == nil {
-                            self.busy = false
-                            self.unexpectedExitHandler?(NSError(
-                                domain: "TunnelEngineController",
-                                code: Int(result),
-                                userInfo: [NSLocalizedDescriptionKey: "HEV native engine exited unexpectedly."]
-                            ))
+                        if !self.stopCompletions.isEmpty {
+                            self.unexpectedExitHandler = nil
+                            self.releaseAfterExit()
+                        } else {
+                            let handler = self.unexpectedExitHandler
+                            self.unexpectedExitHandler = nil
+                            self.releaseAfterExit()
+                            handler?(NSError(domain: "TunnelEngineController", code: Int(result),
+                                userInfo: [NSLocalizedDescriptionKey: "HEV native engine exited unexpectedly."]))
                         }
                     }
                 }
@@ -99,7 +98,8 @@ final class TunnelEngineController {
                 completion(.success(()))
             } catch {
                 self.engine = nil
-                self.busy = false
+                self.unexpectedExitHandler = nil
+                self.releaseAfterExit()
                 completion(.failure(error))
             }
         }
@@ -108,20 +108,32 @@ final class TunnelEngineController {
     private var preparedConfig: String?
 
     func forwardPackets(_ packets: [Data], protocols: [NSNumber]) {
-        bridge?.forward(packets, protocols: protocols)
+        queue.async {
+            guard self.engineStarted, self.stopCompletions.isEmpty, !self.releasing else { return }
+            self.bridge?.forward(packets, protocols: protocols)
+        }
     }
 
     func stopEngine(completion: @escaping () -> Void) {
         queue.async {
-            guard let engine = self.engine, self.engineStarted else {
-                self.releasePreparedResources(completion: completion)
-                return
+            self.stopCompletions.append(completion)
+            if self.releasing { return }
+            if let engine = self.engine, self.engineStarted {
+                if self.stopCompletions.count == 1 { engine.stop() }
+            } else {
+                self.releaseAfterExit()
             }
-            self.engineStopCompletion = {
-                self.unexpectedExitHandler = nil
-                self.releasePreparedResources(completion: completion)
-            }
-            engine.stop()
+        }
+    }
+
+    private func releaseAfterExit() {
+        guard !releasing else { return }
+        releasing = true
+        releasePreparedResources {
+            self.releasing = false
+            let callbacks = self.stopCompletions
+            self.stopCompletions.removeAll()
+            callbacks.forEach { $0() }
         }
     }
 
