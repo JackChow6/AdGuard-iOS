@@ -25,6 +25,14 @@ jobs:
           git submodule status --recursive
           ./build-apple.sh
           test -n "$(find . -name 'HevSocks5Server.xcframework' -print -quit)"
+      - name: Upload source-built frameworks before linkage probe
+        uses: actions/upload-artifact@v4
+        with:
+          name: forwarding-engine-independent-xcframeworks
+          path: |
+            tunnel/HevSocks5Tunnel.xcframework
+            server/HevSocks5Server.xcframework
+          if-no-files-found: error
       - name: Check combined iOS device static linkage
         run: |
           set -eu
@@ -32,9 +40,13 @@ jobs:
           S=$(find server/HevSocks5Server.xcframework -path '*/ios-arm64/*.a' -print -quit)
           test -n "$T"
           test -n "$S"
+          xcrun nm -gUj "$T" | grep '^_' | sort -u > /tmp/tunnel-symbols
+          xcrun nm -gUj "$S" | grep '^_' | sort -u > /tmp/server-symbols
+          comm -12 /tmp/tunnel-symbols /tmp/server-symbols > /tmp/shared-symbols
+          cat /tmp/shared-symbols
           printf 'int main(void) { return 0; }\n' > /tmp/forwarding-link.c
           xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 /tmp/forwarding-link.c -Wl,-force_load,"$T" -Wl,-force_load,"$S" -o /tmp/forwarding-link
-      - name: Upload source-built frameworks
+      - name: Upload linked-probe frameworks
         uses: actions/upload-artifact@v4
         with:
           name: forwarding-engine-xcframeworks
