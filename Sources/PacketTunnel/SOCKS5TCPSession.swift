@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-// Session for a trusted loopback-only listener. UDP association is not yet supported.
+// Session for a trusted loopback-only listener.
 final class SOCKS5TCPSession {
     private let client: NWConnection
     private let policy: OriginalPortPolicy
@@ -11,6 +11,7 @@ final class SOCKS5TCPSession {
     private var dispatched = false
     private var closed = false
     private var relay: SOCKS5TCPRelay?
+    private var association: SOCKS5UDPAssociation?
 
     init(client: NWConnection, policy: OriginalPortPolicy, queue: DispatchQueue) {
         self.client = client
@@ -29,6 +30,8 @@ final class SOCKS5TCPSession {
     func cancel() {
         guard !closed else { return }
         closed = true
+        association?.stop()
+        association = nil
         relay?.cancel()
         relay = nil
         client.cancel()
@@ -69,7 +72,13 @@ final class SOCKS5TCPSession {
         case .invalid: cancel()
         case .unsupported: reject()
         case .request(let command, _, _, let consumed):
-            guard command == .connect else { reject(); return }
+            if command == .udpAssociate {
+                guard buffer.count == consumed else { cancel(); return }
+                dispatched = true
+                buffer.removeAll()
+                startAssociation()
+                return
+            }
             dispatched = true
             let payload = Data(buffer.dropFirst(consumed))
             buffer.removeAll()
@@ -78,6 +87,38 @@ final class SOCKS5TCPSession {
                 if self.closed { relay.cancel() }
                 else { self.relay = relay }
             }
+        }
+    }
+
+    private func startAssociation() {
+        let association = SOCKS5UDPAssociation(policy: policy, queue: queue)
+        self.association = association
+        association.start { result in
+            guard !self.closed else { association.stop(); return }
+            switch result {
+            case .success(let port):
+                self.client.send(content: Data([5, 0, 0, 1, 127, 0, 0, 1, UInt8(port >> 8), UInt8(port & 255)]),
+                                 completion: .contentProcessed { error in
+                    if error != nil { self.cancel() }
+                    else { self.watchControl() }
+                })
+            case .failure:
+                self.reject()
+            }
+        }
+        queue.asyncAfter(deadline: .now() + 10) {
+            if !self.closed, !self.associationReady { self.cancel() }
+        }
+    }
+
+    private var associationReady = false
+
+    private func watchControl() {
+        guard !closed else { return }
+        associationReady = true
+        client.receive(minimumIncompleteLength: 1, maximumLength: 1024) { _, _, _, _ in
+            // UDP ASSOCIATE control channel carries no further application data.
+            self.cancel()
         }
     }
 
