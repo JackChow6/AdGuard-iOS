@@ -11,6 +11,8 @@ final class TunnelEngineController {
     private var busy = false
     private var engine: NativeTunnelEngine?
     private var engineStarted = false
+    private var startupPending = false
+    private var startupCompletion: ((Result<Void, Error>) -> Void)?
     private var stopCompletions: [() -> Void] = []
     private var releasing = false
     private var unexpectedExitHandler: ((Error) -> Void)?
@@ -72,15 +74,30 @@ final class TunnelEngineController {
                 return
             }
             self.busy = true
+            self.startupPending = true
+            self.startupCompletion = completion
             self.unexpectedExitHandler = onUnexpectedExit
             let engine = NativeTunnelEngine()
             self.engine = engine
             do {
                 try engine.start(configuration: config, tunFileDescriptor: pair.engineFD) { result in
                     self.queue.async {
+                        guard self.engine === engine else { return }
                         self.engineStarted = false
                         self.engine = nil
-                        if !self.stopCompletions.isEmpty {
+                        if self.startupPending {
+                            self.startupPending = false
+                            self.busy = false
+                            let callback = self.startupCompletion
+                            self.startupCompletion = nil
+                            self.unexpectedExitHandler = nil
+                            self.releaseAfterExit()
+                            callback?(.failure(NSError(
+                                domain: "TunnelEngineController",
+                                code: Int(result),
+                                userInfo: [NSLocalizedDescriptionKey: "HEV exited before passing the startup liveness check."]
+                            )))
+                        } else if !self.stopCompletions.isEmpty {
                             self.unexpectedExitHandler = nil
                             self.releaseAfterExit()
                         } else {
@@ -92,11 +109,35 @@ final class TunnelEngineController {
                         }
                     }
                 }
-                self.engineStarted = true
-                bridge.start()
-                self.busy = false
-                completion(.success(()))
+                // HEV's C entry point blocks until shutdown and exposes no
+                // explicit ready callback. Require it to remain alive for a
+                // short grace period before reporting startup success.
+                queue.asyncAfter(deadline: .now() + .milliseconds(750)) {
+                    guard self.startupPending, self.engine === engine else { return }
+                    guard self.stopCompletions.isEmpty, engine.isRunning else {
+                        self.startupPending = false
+                        self.startupCompletion = nil
+                        self.engine = nil
+                        self.unexpectedExitHandler = nil
+                        self.releaseAfterExit()
+                        completion(.failure(NSError(
+                            domain: "TunnelEngineController",
+                            code: 5,
+                            userInfo: [NSLocalizedDescriptionKey: "HEV did not remain alive during startup validation."]
+                        )))
+                        return
+                    }
+                    self.startupPending = false
+                    self.engineStarted = true
+                    self.busy = false
+                    self.bridge?.start()
+                    let callback = self.startupCompletion
+                    self.startupCompletion = nil
+                    callback?(.success(()))
+                }
             } catch {
+                self.startupPending = false
+                self.startupCompletion = nil
                 self.engine = nil
                 self.unexpectedExitHandler = nil
                 self.releaseAfterExit()
@@ -129,7 +170,7 @@ final class TunnelEngineController {
         queue.async {
             self.stopCompletions.append(completion)
             if self.releasing { return }
-            if let engine = self.engine, self.engineStarted {
+            if let engine = self.engine {
                 if self.stopCompletions.count == 1 { engine.stop() }
             } else {
                 self.releaseAfterExit()
