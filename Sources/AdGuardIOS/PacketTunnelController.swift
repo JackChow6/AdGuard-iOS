@@ -40,7 +40,7 @@ final class PacketTunnelController: ObservableObject {
             try await target.saveToPreferences()
             try await target.loadFromPreferences()
             manager = target
-            try target.connection.startVPNTunnel(options: ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking && !experimentalNativeEngine), "experimentalNativeEngine": NSNumber(value: experimentalNativeEngine)])
+            try target.connection.startVPNTunnel(options: ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking), "experimentalNativeEngine": NSNumber(value: experimentalNativeEngine)])
             status = "正在请求启动 Packet Tunnel…"
             await refresh()
         } catch {
