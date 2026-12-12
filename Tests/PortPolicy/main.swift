@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 func check(_ condition: @autoclosure () -> Bool, _ message: String) {
@@ -55,3 +56,28 @@ allowed.replaceSubrange(16..<20, with: [UInt8(127),0,0,1])
 check(!addresses.contains("127.0.0.1"), "Unexpected loopback rule")
 check(!OriginalIPv4Policy.matches(allowed, family: 2, addresses: addresses), "Unlisted address blocked")
 print("PASS: all 804 original IPv4 destinations, TCP/UDP/ICMP headers and negative cases")
+
+let pair = try TunnelSocketPair()
+var v4 = Data(repeating: 0, count: 20)
+v4[0] = 0x45
+v4[3] = 20
+var v6 = Data(repeating: 0, count: 40)
+v6[0] = 0x60
+func transfer(_ packet: Data, _ family: Int32, _ sender: Int32, _ receiver: Int32) {
+    guard let frame = TunnelPacketFrame.encode(packet: packet, family: family) else { fatalError("Frame encode failed") }
+    check(Array(frame.prefix(4)) == [0, 0, 0, UInt8(family)], "Wrong Darwin family header")
+    let sent = frame.withUnsafeBytes { Darwin.send(sender, $0.baseAddress, $0.count, 0) }
+    check(sent == frame.count, "Socket send failed")
+    var buffer = [UInt8](repeating: 0, count: 65540)
+    let count = buffer.withUnsafeMutableBytes { Darwin.recv(receiver, $0.baseAddress, $0.count, 0) }
+    check(count == frame.count, "Socket datagram boundary changed")
+    guard let decoded = TunnelPacketFrame.decode(Data(buffer.prefix(count))) else { fatalError("Frame decode failed") }
+    check(decoded.family == family && decoded.packet == packet, "Packet changed in transit")
+}
+for _ in 0..<100 {
+    transfer(v4, AF_INET, pair.bridgeFD, pair.engineFD)
+    transfer(v6, AF_INET6, pair.engineFD, pair.bridgeFD)
+}
+check(TunnelPacketFrame.encode(packet: v4, family: AF_INET6) == nil, "Wrong IP version accepted")
+check(TunnelPacketFrame.decode(Data([0,0,0,2,0x45])) == nil, "Truncated frame accepted")
+print("PASS: 200 bidirectional Darwin socket frame transfers")
