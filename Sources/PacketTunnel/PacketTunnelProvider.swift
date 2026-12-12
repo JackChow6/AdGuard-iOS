@@ -5,7 +5,7 @@ import Darwin
 /// DNS-only packet tunnel. Only the synthetic DNS resolver addresses are routed
 /// into this extension; ordinary application traffic keeps using the normal network.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private let dohURL = URL(string: "https://cloudflare-dns.com/dns-query")!
+    private let dohURL = URL(string: "https://dns.cloudflare.com/dns-query")!
     private var blockedDomains = Set<String>()
     private var allowedDomains = Set<String>()
     private var stopped = false
