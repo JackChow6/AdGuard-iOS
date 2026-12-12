@@ -1,89 +1,80 @@
 import Foundation
 
-// Thin lifecycle adapter for HEV 2.21.0's public C API.
-// The HEV configuration must be loaded before start; this class does not load YAML.
+// HEV 2.21.0 C API: main_from_str blocks until quit is called.
 final class NativeTunnelEngine {
-    private typealias InitFn = @convention(c) (Int32) -> Int32
-    private typealias RunFn = @convention(c) () -> Int32
-    private typealias StopFn = @convention(c) () -> Void
-    private typealias FiniFn = @convention(c) () -> Void
+    private typealias MainFromStringFn =
+        @convention(c) (UnsafePointer<UInt8>, UInt32, Int32) -> Int32
+    private typealias QuitFn = @convention(c) () -> Void
 
-    private let initialize: InitFn = { fd in
+    private let runNative: MainFromStringFn = { bytes, length, fd in
         #if targetEnvironment(simulator)
         return -1
         #else
-        return hevInit(fd)
+        return hevMainFromString(bytes, length, fd)
         #endif
     }
-    private let runEngine: RunFn = {
-        #if targetEnvironment(simulator)
-        return -1
-        #else
-        return hevRun()
-        #endif
-    }
-    private let stopEngine: StopFn = {
+    private let quitNative: QuitFn = {
         #if !targetEnvironment(simulator)
-        hevStop()
-        #endif
-    }
-    private let finalize: FiniFn = {
-        #if !targetEnvironment(simulator)
-        hevFini()
+        hevQuit()
         #endif
     }
 
     private let lock = NSLock()
     private var running = false
-    private var initialized = false
+    private var stopping = false
     private var completion: ((Int32) -> Void)?
 
-    func start(tunFileDescriptor: Int32, completion: @escaping (Int32) -> Void) throws {
+    func start(configuration: String, tunFileDescriptor: Int32,
+               completion: @escaping (Int32) -> Void) throws {
+        let config = Data(configuration.utf8)
+        guard !config.isEmpty, config.count <= Int(UInt32.max), tunFileDescriptor >= 0 else {
+            throw NSError(domain: "NativeTunnelEngine", code: 2)
+        }
+
         lock.lock()
-        guard !initialized, !running else {
+        guard !running else {
             lock.unlock()
             throw NSError(domain: "NativeTunnelEngine", code: 1)
         }
-        let result = initialize(tunFileDescriptor)
-        guard result == 0 else {
-            lock.unlock()
-            throw NSError(domain: "NativeTunnelEngine", code: Int(result))
-        }
-        initialized = true
         running = true
+        stopping = false
         self.completion = completion
         lock.unlock()
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let runResult = self.runEngine()
+            let result = config.withUnsafeBytes { raw -> Int32 in
+                guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return -1 }
+                return self.runNative(base, UInt32(config.count), tunFileDescriptor)
+            }
             self.lock.lock()
-            let shouldFinalize = self.initialized
-            self.initialized = false
             self.running = false
+            self.stopping = false
             let callback = self.completion
             self.completion = nil
             self.lock.unlock()
-            if shouldFinalize { self.finalize() }
-            callback?(runResult)
+            callback?(result)
         }
     }
 
     func stop() {
         lock.lock()
-        let shouldStop = initialized && running
+        let shouldQuit = running && !stopping
+        if shouldQuit { stopping = true }
         lock.unlock()
-        if shouldStop { stopEngine() }
+        if shouldQuit { quitNative() }
+    }
+
+    var isRunning: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return running
     }
 }
 
-// Exact C symbols exported by hev-socks5-tunnel 2.21.0.
 #if !targetEnvironment(simulator)
-@_silgen_name("hev_socks5_tunnel_init")
-private func hevInit(_ tunFD: Int32) -> Int32
-@_silgen_name("hev_socks5_tunnel_run")
-private func hevRun() -> Int32
-@_silgen_name("hev_socks5_tunnel_stop")
-private func hevStop()
-@_silgen_name("hev_socks5_tunnel_fini")
-private func hevFini()
+@_silgen_name("hev_socks5_tunnel_main_from_str")
+private func hevMainFromString(_ config: UnsafePointer<UInt8>,
+                               _ length: UInt32, _ tunFD: Int32) -> Int32
+@_silgen_name("hev_socks5_tunnel_quit")
+private func hevQuit()
 #endif
