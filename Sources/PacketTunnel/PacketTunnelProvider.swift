@@ -9,6 +9,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var blockedDomains = Set<String>()
     private var allowedDomains = Set<String>()
     private var originalNetworkPorts = Set<UInt16>()
+    private var originalNetworkIPv4 = Set<String>()
     private var stopped = false
 
     override func startTunnel(options: [String: NSObject]?,
@@ -63,6 +64,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         var parsed = Set<String>()
         var exceptions = Set<String>()
         var ports = Set<UInt16>()
+        var addresses = Set<String>()
         var unsupportedNetworkRules = 0
         for rawLine in text.split(whereSeparator: \.isNewline) {
             let original = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -70,6 +72,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 if original.hasPrefix("*:"),
                    let port = UInt16(original.dropFirst(2).dropLast("$network".count)), port > 0 {
                     ports.insert(port)
+                } else if original.hasPrefix("*:") {
+                    let address = String(original.dropFirst(2).dropLast("$network".count))
+                    var binary = in_addr()
+                    if address.withCString({ inet_pton(AF_INET, $0, &binary) }) == 1 {
+                        addresses.insert(address)
+                    } else {
+                        unsupportedNetworkRules += 1
+                    }
                 } else {
                     unsupportedNetworkRules += 1
                 }
@@ -87,7 +97,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if exception { exceptions.insert(host) } else { parsed.insert(host) }
         }
         originalNetworkPorts = ports
-        NSLog("Original APK network audit: %d unique numeric ports, %d unsupported network rules; enforcement disabled", ports.count, unsupportedNetworkRules)
+        originalNetworkIPv4 = addresses
+        NSLog("Original APK network audit: %d unique numeric ports, %d unique IPv4 addresses, %d unsupported network rules; global enforcement disabled", ports.count, addresses.count, unsupportedNetworkRules)
         blockedDomains = parsed
         allowedDomains = exceptions
         return !parsed.isEmpty
