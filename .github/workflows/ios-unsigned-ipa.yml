@@ -51,6 +51,15 @@ jobs:
           cp Sources/AdGuardIOS/Resources/filter_15.txt "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
           test -s "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
           test -s "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
+          for EXT in SafariBlocker PacketTunnel; do
+            BUNDLE="$APP_PATH/PlugIns/$EXT.appex"
+            /usr/bin/plutil -lint "$BUNDLE/Info.plist"
+            EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$BUNDLE/Info.plist")
+            test -n "$EXEC"
+            test -s "$BUNDLE/$EXEC"
+            test -x "$BUNDLE/$EXEC"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$BUNDLE/Info.plist")" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist")"
+          done
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/AdGuard.app
           /usr/bin/zip -qry AdGuard-iOS-unsigned.ipa Payload
