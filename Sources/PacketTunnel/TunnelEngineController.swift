@@ -114,7 +114,8 @@ final class TunnelEngineController {
                 // short grace period before reporting startup success.
                 queue.asyncAfter(deadline: .now() + .milliseconds(750)) {
                     guard self.startupPending, self.engine === engine else { return }
-                    guard self.stopCompletions.isEmpty, engine.isRunning else {
+                    guard self.stopCompletions.isEmpty else { return }
+                    guard engine.isRunning else {
                         self.startupPending = false
                         self.startupCompletion = nil
                         self.engine = nil
