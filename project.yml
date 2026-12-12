@@ -10,6 +10,10 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     MARKETING_VERSION: "1.0.1"
     CURRENT_PROJECT_VERSION: "3"
+packages:
+  Tun2SocksKit:
+    url: https://github.com/EbrahimTahernejad/Tun2SocksKit
+    exactVersion: 5.20.0
 targets:
   AdGuardIOS:
     type: application
@@ -46,6 +50,8 @@ targets:
   PacketTunnel:
     type: app-extension
     platform: iOS
+    dependencies:
+      - package: Tun2SocksKit
     sources:
       - path: Sources/PacketTunnel
         excludes:
