@@ -18,9 +18,10 @@ def main():
         raise SystemExit(f"Missing original APK filter: {SOURCE}")
     domains = set()
     unsupported = 0
+    inventory = {"domain": 0, "exception": 0, "network": 0, "cosmetic": 0, "other": 0}
     for raw in SOURCE.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
-        if not line or line.startswith(("!", "#")):
+        if not line or line.startswith("!") or (line.startswith("#") and not line.startswith(("##", "#@#", "#$#", "#?#"))):
             continue
         match = DOMAIN_RULE.fullmatch(line)
         if match:
@@ -31,9 +32,18 @@ def main():
                 label[-1] != "-" and all(c.isalnum() or c == "-" for c in label)
                 for label in labels
             ):
+                inventory["domain"] += 1
                 domains.add(domain)
                 continue
         unsupported += 1
+        if "$network" in line:
+            inventory["network"] += 1
+        elif line.startswith("@@"):
+            inventory["exception"] += 1
+        elif any(marker in line for marker in ("##", "#@#", "#$#", "#?#")):
+            inventory["cosmetic"] += 1
+        else:
+            inventory["other"] += 1
 
     resource_types = ["image", "script", "style-sheet", "font", "media", "popup", "raw"]
     rules = []
@@ -49,6 +59,8 @@ def main():
                 },
                 "action": {"type": "block"}
             })
+    print("Original APK rule inventory: " + json.dumps(inventory, sort_keys=True))
+    print(f"Unique translated domains: {len(domains)}")
     OUTPUT.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Generated {len(rules)} Safari rules directly from APK filter_15.txt; "
           f"left {unsupported} non-domain/unsupported source lines unchanged.")
