@@ -2,14 +2,13 @@ import Foundation
 import NetworkExtension
 import Darwin
 
-// Exclusive owner of packetFlow reads while running. Do not run alongside DNS reader.
+// Does not read packetFlow. PacketTunnelProvider remains the sole packetFlow reader.
 final class TunnelPacketBridge {
     private let flow: NEPacketTunnelFlow
     private let pair: TunnelSocketPair
     private let queue = DispatchQueue(label: "adguard.tunnel.packetbridge")
     private var reader: DispatchSourceRead?
     private var running = false
-    private var started = false
 
     init(flow: NEPacketTunnelFlow, pair: TunnelSocketPair) {
         self.flow = flow
@@ -18,15 +17,12 @@ final class TunnelPacketBridge {
 
     func start() {
         queue.async {
-            guard !self.started else { return }
-            self.started = true
             self.running = true
             let source = DispatchSource.makeReadSource(fileDescriptor: self.pair.bridgeFD, queue: self.queue)
             source.setEventHandler { [weak self] in self?.drain() }
             source.setCancelHandler { [pair = self.pair] in _ = pair }
             self.reader = source
             source.resume()
-            self.readFlow()
         }
     }
 
@@ -39,20 +35,19 @@ final class TunnelPacketBridge {
         }
     }
 
-    private func readFlow() {
-        guard running else { return }
-        flow.readPackets { [weak self] packets, protocols in
-            guard let self else { return }
-            self.queue.async {
-                guard self.running else { return }
-                for (packet, proto) in zip(packets, protocols) {
-                    guard let frame = TunnelPacketFrame.encode(packet: packet, family: proto.int32Value) else { continue }
-                    // Under backpressure drop the datagram rather than grow memory unboundedly.
-                    _ = frame.withUnsafeBytes { bytes in
-                        Darwin.send(self.pair.bridgeFD, bytes.baseAddress, bytes.count, 0)
-                    }
+    // Called only by PacketTunnelProvider's single readPackets loop.
+    // Each datagram is framed and queued to the native engine endpoint.
+    func forward(_ packets: [Data], protocols: [NSNumber]) {
+        queue.async {
+            guard self.running else { return }
+            for (packet, proto) in zip(packets, protocols) {
+                guard let frame = TunnelPacketFrame.encode(packet: packet, family: proto.int32Value) else { continue }
+                let sent = frame.withUnsafeBytes { bytes in
+                    Darwin.send(self.pair.bridgeFD, bytes.baseAddress, bytes.count, 0)
                 }
-                self.readFlow()
+                if sent < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR {
+                    NSLog("Packet bridge send failed: %d", errno)
+                }
             }
         }
     }
