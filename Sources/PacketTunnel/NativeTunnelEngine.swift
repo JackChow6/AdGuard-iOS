@@ -1,35 +1,46 @@
 #if PACKET_TUNNEL_EXTENSION
 import Foundation
+import Darwin
 
-// HEV 2.21.0 C API: main_from_str blocks until quit is called.
+// Resolve HEV exports at runtime so the host app target never acquires unresolved
+// C references. The PacketTunnel extension must still link/embed the HEV library.
 final class NativeTunnelEngine {
     private typealias MainFromStringFn =
         @convention(c) (UnsafePointer<UInt8>, UInt32, Int32) -> Int32
     private typealias QuitFn = @convention(c) () -> Void
 
-    private let runNative: MainFromStringFn = { bytes, length, fd in
-        #if targetEnvironment(simulator)
-        return -1
-        #else
-        return hevMainFromString(bytes, length, fd)
-        #endif
-    }
-    private let quitNative: QuitFn = {
-        #if !targetEnvironment(simulator)
-        hevQuit()
-        #endif
-    }
-
+    private let mainFromString: MainFromStringFn?
+    private let quitFunction: QuitFn?
     private let lock = NSLock()
     private var running = false
     private var stopping = false
     private var completion: ((Int32) -> Void)?
+
+    init() {
+        #if targetEnvironment(simulator)
+        mainFromString = nil
+        quitFunction = nil
+        #else
+        if let mainSymbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "hev_socks5_tunnel_main_from_str"),
+           let quitSymbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "hev_socks5_tunnel_quit") {
+            mainFromString = unsafeBitCast(mainSymbol, to: MainFromStringFn.self)
+            quitFunction = unsafeBitCast(quitSymbol, to: QuitFn.self)
+        } else {
+            mainFromString = nil
+            quitFunction = nil
+        }
+        #endif
+    }
 
     func start(configuration: String, tunFileDescriptor: Int32,
                completion: @escaping (Int32) -> Void) throws {
         let config = Data(configuration.utf8)
         guard !config.isEmpty, config.count <= Int(UInt32.max), tunFileDescriptor >= 0 else {
             throw NSError(domain: "NativeTunnelEngine", code: 2)
+        }
+        guard let mainFromString, quitFunction != nil else {
+            throw NSError(domain: "NativeTunnelEngine", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "HEV native library symbols are unavailable in PacketTunnel."])
         }
 
         lock.lock()
@@ -45,7 +56,7 @@ final class NativeTunnelEngine {
         DispatchQueue.global(qos: .userInitiated).async {
             let result = config.withUnsafeBytes { raw -> Int32 in
                 guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return -1 }
-                return self.runNative(base, UInt32(config.count), tunFileDescriptor)
+                return mainFromString(base, UInt32(config.count), tunFileDescriptor)
             }
             self.lock.lock()
             self.running = false
@@ -61,8 +72,9 @@ final class NativeTunnelEngine {
         lock.lock()
         let shouldQuit = running && !stopping
         if shouldQuit { stopping = true }
+        let quit = quitFunction
         lock.unlock()
-        if shouldQuit { quitNative() }
+        if shouldQuit { quit?() }
     }
 
     var isRunning: Bool {
@@ -71,13 +83,4 @@ final class NativeTunnelEngine {
         return running
     }
 }
-
-#if !targetEnvironment(simulator)
-@_silgen_name("hev_socks5_tunnel_main_from_str")
-private func hevMainFromString(_ config: UnsafePointer<UInt8>,
-                               _ length: UInt32, _ tunFD: Int32) -> Int32
-@_silgen_name("hev_socks5_tunnel_quit")
-private func hevQuit()
-#endif
-
 #endif
