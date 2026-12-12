@@ -185,11 +185,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func matchesOriginalIPv4(_ packet: Data, family: Int32) -> Bool {
-        guard family == AF_INET, packet.count >= 20, let first = packet.first,
-              first >> 4 == 4, Int(first & 15) * 4 >= 20,
-              packet.count >= Int(first & 15) * 4 else { return false }
-        let destination = packet.dropFirst(16).prefix(4).map { String($0) }.joined(separator: ".")
-        return originalNetworkIPv4.contains(destination)
+        return OriginalIPv4Policy.matches(packet, family: family, addresses: originalNetworkIPv4)
     }
 
     private func isSyntheticDNS(packet: Data, protocolNumber: Int32) -> Bool {
