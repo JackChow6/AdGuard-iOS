@@ -1,0 +1,22 @@
+name: Original APK Port Policy Tests
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  policy:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract original rules
+        run: |
+          python3 - <<'PY'
+          import zipfile, pathlib
+          with zipfile.ZipFile('Resources/AdGuard-Original-APK-Resources.zip') as z:
+              names = [n for n in z.namelist() if pathlib.PurePosixPath(n).name == 'filter_15.txt']
+              assert len(names) == 1
+              pathlib.Path('/tmp/filter_15.txt').write_text(z.read(names[0]).decode('utf-8-sig'), encoding='utf-8')
+          PY
+      - name: Compile and execute policy tests
+        run: |
+          swiftc -O Sources/PacketTunnel/SOCKS5Request.swift Sources/PacketTunnel/SOCKS5UDPDatagram.swift Sources/PacketTunnel/OriginalPortPolicy.swift Tests/PortPolicy/main.swift -o /tmp/port-policy-tests
+          /tmp/port-policy-tests /tmp/filter_15.txt
