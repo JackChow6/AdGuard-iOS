@@ -26,7 +26,7 @@ final class PacketTunnelController: ObservableObject {
         }
     }
 
-    func configureAndStart(experimentalIPv4Blocking: Bool = false) async {
+    func configureAndStart(experimentalIPv4Blocking: Bool = false, experimentalNativeEngine: Bool = false) async {
         isBusy = true
         defer { isBusy = false }
         do {
@@ -40,7 +40,7 @@ final class PacketTunnelController: ObservableObject {
             try await target.saveToPreferences()
             try await target.loadFromPreferences()
             manager = target
-            try target.connection.startVPNTunnel(options: ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking)])
+            try target.connection.startVPNTunnel(options: ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking && !experimentalNativeEngine), "experimentalNativeEngine": NSNumber(value: experimentalNativeEngine)])
             status = "正在请求启动 Packet Tunnel…"
             await refresh()
         } catch {
