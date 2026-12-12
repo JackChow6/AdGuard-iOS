@@ -2,8 +2,8 @@ import Foundation
 import NetworkExtension
 import Darwin
 
-/// DNS-only packet tunnel. Only the synthetic DNS resolver addresses are routed
-/// into this extension; ordinary application traffic keeps using the normal network.
+/// Packet tunnel with DNS-only default routing. HEV can be started experimentally,
+/// but full-device routes remain deliberately disabled until end-to-end validation.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let dohURL = URL(string: "https://dns.cloudflare.com/dns-query")!
     private var blockedDomains = Set<String>()
@@ -27,13 +27,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         nativeEngineEnabled = (options?["experimentalNativeEngine"] as? NSNumber)?.boolValue == true
         if nativeEngineEnabled {
-            guard let ruleURL = Bundle.main.url(forResource: "filter_15", withExtension: "txt"),
-                  let ruleText = try? String(contentsOf: ruleURL, encoding: .utf8) else {
-                completionHandler(NSError(domain: "AdGuardPacketTunnel", code: 1003))
-                return
-            }
-            originalRuleText = ruleText
-            let controller = TunnelEngineController(ruleText: ruleText)
+            let controller = TunnelEngineController(ruleText: originalRuleText)
             engineController = controller
             controller.prepare(flow: packetFlow) { [weak self] result in
                 guard let self, !self.stopped else { return }
@@ -117,6 +111,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             blockedDomains = []
             return false
         }
+        originalRuleText = text
         var parsed = Set<String>()
         var exceptions = Set<String>()
         var ports = Set<UInt16>()
@@ -186,8 +181,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func process(packet: Data, protocolNumber: Int32) async {
         guard !stopped else { return }
-        // Enforce original port rules only for traffic already delivered to this tunnel.
-        // Ordinary application traffic is not routed here; do not advertise global filtering.
+        // Synthetic DNS is handled here. Other traffic is sent to HEV by the single
+        // PacketFlow reader when experimentalNativeEngine is enabled.
         if let udp = parseUDP(packet: packet, protocolNumber: protocolNumber),
            udp.destinationPort != 53, originalNetworkPorts.contains(udp.destinationPort) {
             return
