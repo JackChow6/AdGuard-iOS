@@ -53,7 +53,10 @@ jobs:
           test -d "$APP_PATH"
           test -d "$APP_PATH/PlugIns/SafariBlocker.appex"
           test -d "$APP_PATH/PlugIns/PacketTunnel.appex"
-          find "$APP_PATH/PlugIns/PacketTunnel.appex" -name 'HevSocks5Tunnel*' -o -name '*hev-socks5-tunnel*' | grep -q .
+          TUNNEL_BUNDLE="$APP_PATH/PlugIns/PacketTunnel.appex"
+          TUNNEL_EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$TUNNEL_BUNDLE/Info.plist")
+          xcrun nm -gU "$TUNNEL_BUNDLE/$TUNNEL_EXEC" | grep -q '_hev_socks5_tunnel_main_from_str'
+          xcrun nm -gU "$TUNNEL_BUNDLE/$TUNNEL_EXEC" | grep -q '_hev_socks5_tunnel_quit'
           cp Sources/SafariBlocker/BlockerRules.json "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
           cp Sources/AdGuardIOS/Resources/filter_15.txt "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
           test -s "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
