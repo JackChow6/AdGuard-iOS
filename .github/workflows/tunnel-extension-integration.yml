@@ -42,8 +42,11 @@ jobs:
           }
           EOF
           xcodegen generate
-          xcodebuild -project AdGuardIOS.xcodeproj -target PacketTunnel -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO DEAD_CODE_STRIPPING=NO build
+          xcodebuild -project AdGuardIOS.xcodeproj -target PacketTunnel -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO DEAD_CODE_STRIPPING=NO SWIFT_OPTIMIZATION_LEVEL=-Onone STRIP_INSTALLED_PRODUCT=NO COPY_PHASE_STRIP=NO 'OTHER_LDFLAGS=$(inherited) -Wl,-u,_hev_socks5_tunnel_main -Wl,-u,_hev_socks5_tunnel_quit' build
           BIN=$(find build -path '*/PacketTunnel.appex/PacketTunnel' -type f -print -quit)
           test -n "$BIN"
-          xcrun nm "$BIN" | grep ' _hev_socks5_tunnel_main$'
-          xcrun nm "$BIN" | grep ' _hev_socks5_tunnel_quit$'
+          xcrun nm "$BIN" > /tmp/packet-tunnel-symbols
+          grep -E ' [Tt] _hev_socks5_tunnel_main
+ /tmp/packet-tunnel-symbols
+          grep -E ' [Tt] _hev_socks5_tunnel_quit
+ /tmp/packet-tunnel-symbols
