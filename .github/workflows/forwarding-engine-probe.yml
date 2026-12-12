@@ -25,3 +25,11 @@ jobs:
           git submodule status --recursive
           ./build-apple.sh
           test -n "$(find . -name 'HevSocks5Server.xcframework' -print -quit)"
+      - name: Upload source-built frameworks
+        uses: actions/upload-artifact@v4
+        with:
+          name: forwarding-engine-xcframeworks
+          path: |
+            tunnel/HevSocks5Tunnel.xcframework
+            server/HevSocks5Server.xcframework
+          if-no-files-found: error
