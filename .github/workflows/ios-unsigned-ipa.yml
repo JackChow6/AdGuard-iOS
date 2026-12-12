@@ -10,10 +10,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-
       - name: Install XcodeGen
         run: brew install xcodegen
-
       - name: Import original APK resources and generate Safari rules
         run: |
           if [ -f Resources/AdGuard-Original-APK-Resources.zip ]; then
@@ -27,10 +25,10 @@ jobs:
           else
             echo 'Original APK resource archive not present; keeping the currently committed Safari rules.'
           fi
-
+          test -s Sources/AdGuardIOS/Resources/filter_15.txt
+          test -s Sources/SafariBlocker/BlockerRules.json
       - name: Generate Xcode project
         run: xcodegen generate
-
       - name: Build for physical iPhone
         run: |
           xcodebuild \
@@ -42,20 +40,25 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             build
-
       - name: Package and verify unsigned IPA
         run: |
           APP_PATH="build/Build/Products/Release-iphoneos/AdGuardIOS.app"
           test -d "$APP_PATH"
           test -d "$APP_PATH/PlugIns/SafariBlocker.appex"
+          test -d "$APP_PATH/PlugIns/PacketTunnel.appex"
+          # Explicitly put each resource in the extension bundle that reads it.
+          cp Sources/SafariBlocker/BlockerRules.json "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
+          cp Sources/AdGuardIOS/Resources/filter_15.txt "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
+          test -s "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
+          test -s "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/AdGuard.app
           /usr/bin/zip -qry AdGuard-iOS-unsigned.ipa Payload
           test -s AdGuard-iOS-unsigned.ipa
           /usr/bin/unzip -t AdGuard-iOS-unsigned.ipa
           /usr/bin/unzip -l AdGuard-iOS-unsigned.ipa | grep -q "Payload/AdGuard.app/AdGuard"
-          /usr/bin/unzip -l AdGuard-iOS-unsigned.ipa | grep -q "Payload/AdGuard.app/PlugIns/SafariBlocker.appex"
-
+          /usr/bin/unzip -l AdGuard-iOS-unsigned.ipa | grep -q "Payload/AdGuard.app/PlugIns/SafariBlocker.appex/BlockerRules.json"
+          /usr/bin/unzip -l AdGuard-iOS-unsigned.ipa | grep -q "Payload/AdGuard.app/PlugIns/PacketTunnel.appex/filter_15.txt"
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
