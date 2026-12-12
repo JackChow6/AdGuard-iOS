@@ -8,6 +8,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let dohURL = URL(string: "https://dns.cloudflare.com/dns-query")!
     private var blockedDomains = Set<String>()
     private var allowedDomains = Set<String>()
+    private var originalNetworkPorts = Set<UInt16>()
     private var stopped = false
 
     override func startTunnel(options: [String: NSObject]?,
@@ -61,8 +62,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         var parsed = Set<String>()
         var exceptions = Set<String>()
+        var ports = Set<UInt16>()
+        var unsupportedNetworkRules = 0
         for rawLine in text.split(whereSeparator: \.isNewline) {
             let original = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if original.hasSuffix("$network") {
+                if original.hasPrefix("*:"),
+                   let port = UInt16(original.dropFirst(2).dropLast("$network".count)), port > 0 {
+                    ports.insert(port)
+                } else {
+                    unsupportedNetworkRules += 1
+                }
+                continue
+            }
             let exception = original.hasPrefix("@@")
             let line = exception ? String(original.dropFirst(2)) : original
             guard line.hasPrefix("||"), line.hasSuffix("^"),
@@ -74,6 +86,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                   }) else { continue }
             if exception { exceptions.insert(host) } else { parsed.insert(host) }
         }
+        originalNetworkPorts = ports
+        NSLog("Original APK network audit: %d unique numeric ports, %d unsupported network rules; enforcement disabled", ports.count, unsupportedNetworkRules)
         blockedDomains = parsed
         allowedDomains = exceptions
         return !parsed.isEmpty
