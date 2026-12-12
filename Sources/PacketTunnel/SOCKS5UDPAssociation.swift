@@ -2,13 +2,19 @@ import Foundation
 import Network
 
 // One association per TCP control session. Owner must stop it when control closes.
-// Uses single-response exchanges until persistent UDP flows are implemented.
+// Maintains bounded persistent UDP flows per remote endpoint.
 final class SOCKS5UDPAssociation {
     private let queue: DispatchQueue
     private let policy: OriginalPortPolicy
     private var listener: NWListener?
     private var peer: NWConnection?
-    private var pending = 0
+    private final class Flow {
+        let connection: NWConnection
+        var lastActivity = DispatchTime.now()
+        var pending = 0
+        init(_ connection: NWConnection) { self.connection = connection }
+    }
+    private var flows: [Data: Flow] = [:]
     private var generation = 0
 
     init(policy: OriginalPortPolicy, queue: DispatchQueue) {
@@ -53,6 +59,7 @@ final class SOCKS5UDPAssociation {
                 self.receive(connection)
             }
             server.start(queue: queue)
+            scheduleSweep(generation)
         } catch { completion(.failure(error)) }
     }
 
@@ -61,25 +68,101 @@ final class SOCKS5UDPAssociation {
         connection.receiveMessage { [weak self] data, _, _, error in
             guard let self, self.peer === connection else { return }
             guard error == nil else { self.stop(); return }
-            if let data, self.pending < 32,
-               let datagram = SOCKS5UDPDatagram.decode(data),
+            if let data, let datagram = SOCKS5UDPDatagram.decode(data),
                !self.policy.deniesUDP(datagram) {
-                self.pending += 1
-                let generation = self.generation
-                SOCKS5UDPRelay.exchange(data, policy: self.policy, queue: self.queue) { [weak self] response in
-                    guard let self, self.generation == generation else { return }
-                    self.pending -= 1
-                    guard self.peer === connection, let response else { return }
-                    connection.send(content: response, completion: .contentProcessed { _ in })
-                }
+                self.forward(datagram)
             }
             self.receive(connection)
         }
     }
 
+    private func forward(_ datagram: SOCKS5UDPDatagram.Datagram) {
+        guard !policy.deniesUDP(datagram),
+              let key = SOCKS5UDPDatagram.encode(.init(address: datagram.address, port: datagram.port, payload: Data())),
+              let port = NWEndpoint.Port(rawValue: datagram.port) else { return }
+        let flow: Flow
+        if let existing = flows[key] {
+            flow = existing
+        } else {
+            guard flows.count < 32 else { return }
+            let host: NWEndpoint.Host
+            switch datagram.address {
+            case .domain(let name): host = .name(name, nil)
+            case .ipv4(let bytes):
+                guard let ip = IPv4Address(bytes) else { return }
+                host = .ipv4(ip)
+            case .ipv6(let bytes):
+                guard let ip = IPv6Address(bytes) else { return }
+                host = .ipv6(ip)
+            }
+            let connection = NWConnection(host: host, port: port, using: .udp)
+            flow = Flow(connection)
+            flows[key] = flow
+            connection.stateUpdateHandler = { [weak self, weak flow] state in
+                guard let self, let flow, self.flows[key] === flow else { return }
+                switch state {
+                case .ready: self.receiveRemote(key, flow)
+                case .failed, .cancelled: self.removeFlow(key, flow)
+                default: break
+                }
+            }
+            connection.start(queue: queue)
+        }
+        guard flow.pending < 32 else { return }
+        flow.pending += 1
+        flow.lastActivity = .now()
+        flow.connection.send(content: datagram.payload, completion: .contentProcessed { [weak self, weak flow] error in
+            guard let self, let flow, self.flows[key] === flow else { return }
+            flow.pending -= 1
+            if error != nil { self.removeFlow(key, flow) }
+        })
+    }
+
+    private func receiveRemote(_ key: Data, _ flow: Flow) {
+        flow.connection.receiveMessage { [weak self, weak flow] data, _, _, error in
+            guard let self, let flow, self.flows[key] === flow else { return }
+            guard error == nil else { self.removeFlow(key, flow); return }
+            if let data {
+                flow.lastActivity = .now()
+                if case let .hostPort(host, port)? = flow.connection.currentPath?.remoteEndpoint {
+                    let address: SOCKS5Request.Address?
+                    switch host {
+                    case .ipv4(let ip): address = .ipv4(ip.rawValue)
+                    case .ipv6(let ip): address = .ipv6(ip.rawValue)
+                    default: address = nil
+                    }
+                    if let address, let response = SOCKS5UDPDatagram.encode(.init(address: address, port: port.rawValue, payload: data)) {
+                        self.peer?.send(content: response, completion: .contentProcessed { _ in })
+                    }
+                }
+            }
+            self.receiveRemote(key, flow)
+        }
+    }
+
+    private func removeFlow(_ key: Data, _ flow: Flow) {
+        guard flows[key] === flow else { return }
+        flows.removeValue(forKey: key)
+        flow.connection.stateUpdateHandler = nil
+        flow.connection.cancel()
+    }
+
+    private func scheduleSweep(_ token: Int) {
+        queue.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self, self.generation == token, self.listener != nil else { return }
+            let now = DispatchTime.now().uptimeNanoseconds
+            for (key, flow) in Array(self.flows) {
+                if now - flow.lastActivity.uptimeNanoseconds >= 60_000_000_000 {
+                    self.removeFlow(key, flow)
+                }
+            }
+            self.scheduleSweep(token)
+        }
+    }
+
     func stop() {
         generation += 1
-        pending = 0
+        for (key, flow) in Array(flows) { removeFlow(key, flow) }
         listener?.cancel()
         listener = nil
         peer?.cancel()
