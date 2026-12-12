@@ -24,13 +24,13 @@ struct ContentView: View {
                     VStack(spacing: 14) {
                         ZStack {
                             Circle()
-                                .fill(systemDNS.isEnabled ? Color.green.opacity(0.14) : Color.secondary.opacity(0.10))
+                                .fill((systemDNS.isEnabled && packetTunnel.isConnected) ? Color.green.opacity(0.14) : Color.secondary.opacity(0.10))
                                 .frame(width: 132, height: 132)
-                            Image(systemName: systemDNS.isEnabled ? "shield.lefthalf.filled" : "shield")
+                            Image(systemName: (systemDNS.isEnabled && packetTunnel.isConnected) ? "shield.lefthalf.filled" : "shield")
                                 .font(.system(size: 58, weight: .medium))
-                                .foregroundStyle(systemDNS.isEnabled ? .green : .secondary)
+                                .foregroundStyle((systemDNS.isEnabled && packetTunnel.isConnected) ? .green : .secondary)
                         }
-                        Text(systemDNS.isEnabled ? "系统防护已开启" : "系统防护未开启")
+                        Text(systemDNS.isEnabled && packetTunnel.isConnected ? "VPN 与系统 DNS 已开启" : "防护未全部开启")
                             .font(.title3.bold())
                         Text(systemDNS.status)
                             .font(.caption).foregroundStyle(.secondary)
@@ -38,28 +38,35 @@ struct ContentView: View {
                         Button {
                             Task {
                                 isProtectionBusy = true
-                                if systemDNS.isEnabled || systemDNS.isConfigured {
+                                await systemDNS.refresh()
+                                await packetTunnel.refresh()
+                                if packetTunnel.isConnected && systemDNS.isEnabled {
+                                    await packetTunnel.stop()
                                     await systemDNS.removeConfiguration()
+                                    message = "已请求关闭 VPN 和系统 DNS；Safari 系统开关需手动关闭"
                                 } else {
-                                    await systemDNS.installAdGuardDNS()
+                                    if !systemDNS.isConfigured { await systemDNS.installAdGuardDNS() }
+                                    if !packetTunnel.isConnected { await packetTunnel.configureAndStart() }
+                                    reloadSafari()
                                 }
                                 await systemDNS.refresh()
+                                await packetTunnel.refresh()
                                 isProtectionBusy = false
                             }
                         } label: {
                             HStack {
                                 if isProtectionBusy { ProgressView().tint(.white) }
                                 Text(isProtectionBusy ? "正在处理…" :
-                                     (systemDNS.isEnabled || systemDNS.isConfigured ? "关闭保护" : "一键开启保护"))
+                                     (systemDNS.isEnabled && packetTunnel.isConnected ? "一键关闭 VPN 与 DNS" : "一键开启防护"))
                             }
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(systemDNS.isEnabled ? .red : .green)
+                        .tint(systemDNS.isEnabled && packetTunnel.isConnected ? .red : .green)
                         .disabled(isProtectionBusy)
-                        Text("首次开启时，iOS 会请求添加 DNS 配置，请在系统弹窗中允许。此功能使用系统加密 DNS，不是 VPN 隧道。")
+                        Text("首次需授权 VPN、系统 DNS 并手动启用 Safari 扩展。开启时自动刷新 Safari；关闭 Safari 仍需系统设置。")
                             .font(.caption2).foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
@@ -67,6 +74,18 @@ struct ContentView: View {
                     .padding(.vertical, 12)
                 }
 
+                Section("防护状态") {
+                    LabeledContent("VPN", value: packetTunnel.status)
+                    LabeledContent("系统 DNS", value: systemDNS.status)
+                    if packetTunnel.isConnected || systemDNS.isConfigured {
+                        Button("关闭 VPN 与 DNS") {
+                            Task {
+                                await packetTunnel.stop()
+                                await systemDNS.removeConfiguration()
+                            }
+                        }.disabled(isProtectionBusy)
+                    }
+                }
                 Section("规则状态") {
                     LabeledContent("已生成规则", value: "\(ruleCount)")
                     LabeledContent("规则来源", value: sourceName)
@@ -125,7 +144,7 @@ struct ContentView: View {
                 Section("系统 DNS") {
                     Label(systemDNS.isEnabled ? "加密 DNS 正在运行" : "加密 DNS 未运行",
                           systemImage: systemDNS.isEnabled ? "checkmark.shield.fill" : "shield")
-                        .foregroundStyle(systemDNS.isEnabled ? .green : .secondary)
+                        .foregroundStyle((systemDNS.isEnabled && packetTunnel.isConnected) ? .green : .secondary)
                     Text("通过 iOS Network Extension 的 DNS Settings API 管理系统加密 DNS。当前使用 AdGuard 公共 DNS 服务；本地导入的自定义规则尚未注入该服务。")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
