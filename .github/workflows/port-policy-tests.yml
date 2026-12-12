@@ -20,3 +20,8 @@ jobs:
         run: |
           swiftc -O Sources/PacketTunnel/SOCKS5Request.swift Sources/PacketTunnel/SOCKS5UDPDatagram.swift Sources/PacketTunnel/OriginalPortPolicy.swift Tests/PortPolicy/main.swift -o /tmp/port-policy-tests
           /tmp/port-policy-tests /tmp/filter_15.txt
+
+      - name: Live SOCKS5 TCP integration
+        run: |
+          swiftc -O Sources/PacketTunnel/SOCKS5*.swift Sources/PacketTunnel/OriginalPortPolicy.swift Tests/ProxyIntegration/main.swift -o /tmp/proxy-integration
+          python3 Tests/ProxyIntegration/test_proxy.py /tmp/proxy-integration /tmp/filter_15.txt
