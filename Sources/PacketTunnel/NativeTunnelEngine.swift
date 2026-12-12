@@ -8,10 +8,30 @@ final class NativeTunnelEngine {
     private typealias StopFn = @convention(c) () -> Void
     private typealias FiniFn = @convention(c) () -> Void
 
-    private let initialize: InitFn = { fd in hevInit(fd) }
-    private let runEngine: RunFn = { hevRun() }
-    private let stopEngine: StopFn = { hevStop() }
-    private let finalize: FiniFn = { hevFini() }
+    private let initialize: InitFn = { fd in
+        #if targetEnvironment(simulator)
+        return -1
+        #else
+        return hevInit(fd)
+        #endif
+    }
+    private let runEngine: RunFn = {
+        #if targetEnvironment(simulator)
+        return -1
+        #else
+        return hevRun()
+        #endif
+    }
+    private let stopEngine: StopFn = {
+        #if !targetEnvironment(simulator)
+        hevStop()
+        #endif
+    }
+    private let finalize: FiniFn = {
+        #if !targetEnvironment(simulator)
+        hevFini()
+        #endif
+    }
 
     private let lock = NSLock()
     private var running = false
@@ -57,6 +77,7 @@ final class NativeTunnelEngine {
 }
 
 // Exact C symbols exported by hev-socks5-tunnel 2.21.0.
+#if !targetEnvironment(simulator)
 @_silgen_name("hev_socks5_tunnel_init")
 private func hevInit(_ tunFD: Int32) -> Int32
 @_silgen_name("hev_socks5_tunnel_run")
@@ -65,3 +86,4 @@ private func hevRun() -> Int32
 private func hevStop()
 @_silgen_name("hev_socks5_tunnel_fini")
 private func hevFini()
+#endif
