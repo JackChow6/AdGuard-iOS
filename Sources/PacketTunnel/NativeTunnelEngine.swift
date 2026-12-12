@@ -1,3 +1,4 @@
+#if PACKET_TUNNEL_EXTENSION
 import Foundation
 
 // HEV 2.21.0 C API: main_from_str blocks until quit is called.
@@ -77,4 +78,6 @@ private func hevMainFromString(_ config: UnsafePointer<UInt8>,
                                _ length: UInt32, _ tunFD: Int32) -> Int32
 @_silgen_name("hev_socks5_tunnel_quit")
 private func hevQuit()
+#endif
+
 #endif
