@@ -12,6 +12,7 @@ final class TunnelEngineController {
     private var engine: NativeTunnelEngine?
     private var engineStarted = false
     private var engineStopCompletion: (() -> Void)?
+    private var unexpectedExitHandler: ((Error) -> Void)?
 
     init(ruleText: String) {
         listener = SOCKS5LocalListener(policy: OriginalPortPolicy(ruleText: ruleText))
@@ -61,7 +62,8 @@ final class TunnelEngineController {
 
     // Starts HEV against the socketpair engine endpoint. This does not change
     // NetworkExtension routes; the provider must opt in separately after tests.
-    func startPrepared(completion: @escaping (Result<Void, Error>) -> Void) {
+    func startPrepared(onUnexpectedExit: @escaping (Error) -> Void = { _ in },
+                        completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
             guard !self.busy, let pair = self.pair, let bridge = self.bridge,
                   let config = self.preparedConfig, self.engine == nil else {
@@ -69,6 +71,7 @@ final class TunnelEngineController {
                 return
             }
             self.busy = true
+            self.unexpectedExitHandler = onUnexpectedExit
             let engine = NativeTunnelEngine()
             self.engine = engine
             do {
@@ -80,9 +83,13 @@ final class TunnelEngineController {
                             self.engineStopCompletion = nil
                             stopped()
                         }
-                        if result != 0 {
+                        if result != 0, self.engineStopCompletion == nil {
                             self.busy = false
-                            completion(.failure(NSError(domain: "TunnelEngineController", code: Int(result))))
+                            self.unexpectedExitHandler?(NSError(
+                                domain: "TunnelEngineController",
+                                code: Int(result),
+                                userInfo: [NSLocalizedDescriptionKey: "HEV native engine exited unexpectedly."]
+                            ))
                         }
                     }
                 }
@@ -111,6 +118,7 @@ final class TunnelEngineController {
                 return
             }
             self.engineStopCompletion = {
+                self.unexpectedExitHandler = nil
                 self.releasePreparedResources(completion: completion)
             }
             engine.stop()
