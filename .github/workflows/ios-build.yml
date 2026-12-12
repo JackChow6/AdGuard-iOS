@@ -27,6 +27,14 @@ jobs:
           fi
           test -s Sources/AdGuardIOS/Resources/filter_15.txt
           test -s Sources/SafariBlocker/BlockerRules.json
+      - name: Build official HEV iOS XCFramework
+        run: |
+          git clone --depth 1 --branch 2.21.0 --recurse-submodules https://github.com/heiher/hev-socks5-tunnel.git /tmp/hev-socks5-tunnel
+          cd /tmp/hev-socks5-tunnel
+          ./build-apple.sh
+          mkdir -p "$GITHUB_WORKSPACE/Sources/PacketTunnel/Frameworks"
+          cp -R HevSocks5Tunnel.xcframework "$GITHUB_WORKSPACE/Sources/PacketTunnel/Frameworks/HevSocks5Tunnel.xcframework"
+          test -s "$GITHUB_WORKSPACE/Sources/PacketTunnel/Frameworks/HevSocks5Tunnel.xcframework/Info.plist"
       - name: Generate Xcode project
         run: xcodegen generate
       - name: Build simulator app
@@ -45,6 +53,7 @@ jobs:
           test -d "$APP_PATH"
           test -d "$APP_PATH/PlugIns/SafariBlocker.appex"
           test -d "$APP_PATH/PlugIns/PacketTunnel.appex"
+          find "$APP_PATH/PlugIns/PacketTunnel.appex" -name 'HevSocks5Tunnel*' -o -name '*hev-socks5-tunnel*' | grep -q .
           cp Sources/SafariBlocker/BlockerRules.json "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
           cp Sources/AdGuardIOS/Resources/filter_15.txt "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
           test -s "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
