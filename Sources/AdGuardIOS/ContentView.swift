@@ -199,7 +199,7 @@ struct ContentView: View {
         }
     }
 
-    private func saveStarterRules() {
+    private func loadOriginalRules() {
         do {
             guard let url = Bundle.main.url(forResource: "filter_15", withExtension: "txt") ?? Bundle.main.url(forResource: "filter_15", withExtension: "txt", subdirectory: "Resources") else {
                 throw NSError(domain: "AdGuard", code: 3, userInfo: [NSLocalizedDescriptionKey: "缺少原 APK 规则文件"])
