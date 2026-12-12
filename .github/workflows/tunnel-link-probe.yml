@@ -1,0 +1,38 @@
+name: Standalone TUN Link Probe
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/tunnel-link-probe.yml'
+jobs:
+  probe:
+    runs-on: macos-15
+    steps:
+      - name: Build tagged tunnel source
+        run: |
+          git clone --recursive --branch 2.21.0 https://github.com/heiher/hev-socks5-tunnel.git tunnel
+          cd tunnel
+          git rev-parse HEAD
+          git submodule status --recursive
+          ./build-apple.sh
+      - name: Verify standalone device API linkage
+        run: |
+          set -eu
+          T=$(find tunnel/HevSocks5Tunnel.xcframework -path '*/ios-arm64/*.a' -print -quit)
+          test -n "$T"
+          xcrun nm -gU "$T" | grep 'hev_socks5_tunnel_main\|hev_socks5_tunnel_quit'
+          cat > /tmp/tun-probe.c <<'EOF'
+          extern int hev_socks5_tunnel_main(const char *, int);
+          extern void hev_socks5_tunnel_quit(void);
+          int main(int argc, char **argv) {
+              if (argc > 2) return hev_socks5_tunnel_main(argv[1], -1);
+              hev_socks5_tunnel_quit();
+              return 0;
+          }
+          EOF
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 /tmp/tun-probe.c "$T" -o /tmp/tun-probe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-tunnel-xcframework
+          path: tunnel/HevSocks5Tunnel.xcframework
+          if-no-files-found: error
