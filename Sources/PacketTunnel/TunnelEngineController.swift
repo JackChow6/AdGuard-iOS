@@ -100,6 +100,10 @@ final class TunnelEngineController {
 
     private var preparedConfig: String?
 
+    func forwardPackets(_ packets: [Data], protocols: [NSNumber]) {
+        bridge?.forward(packets, protocols: protocols)
+    }
+
     func stopEngine(completion: @escaping () -> Void) {
         queue.async {
             guard let engine = self.engine, self.engineStarted else {
