@@ -42,6 +42,57 @@ with socket.socket() as server:
             with socket.create_connection(('127.0.0.1', proxy), timeout=10) as s:
                 assert request(s, port)[1] == 2, port
         print('PASS: live TCP echo and all 170 original blocked ports')
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_server, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_client:
+            udp_server.bind(('127.0.0.1', 0))
+            udp_port = udp_server.getsockname()[1]
+            assert udp_port not in blocked
+            udp_server.settimeout(5)
+            udp_client.settimeout(5)
+            with socket.create_connection(('127.0.0.1', proxy), timeout=10) as control:
+                control.sendall(b'\x05\x01\x00')
+                assert exact(control, 2) == b'\x05\x00'
+                control.sendall(b'\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00')
+                reply = exact(control, 10)
+                assert reply[:8] == b'\x05\x00\x00\x01\x7f\x00\x00\x01', reply
+                relay = ('127.0.0.1', struct.unpack('!H', reply[8:])[0])
+                header = b'\x00\x00\x00\x01\x7f\x00\x00\x01' + struct.pack('!H', udp_port)
+                source = None
+                for payload in (b'udp-one', b'udp-two', b'udp-three'):
+                    udp_client.sendto(header + payload, relay)
+                    data, remote = udp_server.recvfrom(4096)
+                    assert data == payload
+                    if source is None:
+                        source = remote
+                    assert source == remote, 'UDP source endpoint changed'
+                    udp_server.sendto(payload, remote)
+                    response, sender = udp_client.recvfrom(4096)
+                    assert sender == relay and response == header + payload
+                udp_server.sendto(b'unsolicited', source)
+                assert udp_client.recvfrom(4096)[0] == header + b'unsolicited'
+                # Bind a real destination from the original blocked list when available.
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as denied:
+                    for blocked_port in sorted(blocked):
+                        try:
+                            denied.bind(('127.0.0.1', blocked_port))
+                            break
+                        except OSError:
+                            continue
+                    else:
+                        raise AssertionError('No bindable original blocked UDP port')
+                    denied.settimeout(1)
+                    udp_client.sendto(header[:8] + struct.pack('!H', blocked_port) + b'blocked', relay)
+                    try:
+                        denied.recvfrom(4096)
+                    except socket.timeout:
+                        pass
+                    else:
+                        raise AssertionError('Blocked UDP packet reached destination')
+                    udp_client.sendto(header + b'after-block', relay)
+                    data, remote = udp_server.recvfrom(4096)
+                    assert data == b'after-block' and remote == source
+                    udp_server.sendto(data, remote)
+                    assert udp_client.recvfrom(4096)[0] == header + data
+                print('PASS: live UDP persistence, unsolicited reply, blocked destination and allowed flow continuity')
     finally:
         proc.terminate()
         proc.wait(timeout=10)
