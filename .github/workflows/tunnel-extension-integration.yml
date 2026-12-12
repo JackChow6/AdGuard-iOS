@@ -30,21 +30,23 @@ jobs:
           PY
           cat > Sources/PacketTunnel/NativeTunnelLinkProbe.swift <<'EOF'
           import Foundation
-          @_silgen_name("hev_socks5_tunnel_main")
-          private func nativeMain(_ path: UnsafePointer<CChar>, _ fd: Int32) -> Int32
-          @_silgen_name("hev_socks5_tunnel_quit")
-          private func nativeQuit()
+          @_silgen_name("hev_socks5_tunnel_init") private func nativeInit(_ fd: Int32) -> Int32
+          @_silgen_name("hev_socks5_tunnel_run") private func nativeRun() -> Int32
+          @_silgen_name("hev_socks5_tunnel_stop") private func nativeStop()
+          @_silgen_name("hev_socks5_tunnel_fini") private func nativeFini()
           enum NativeTunnelLinkProbe {
-              static func run(path: String, fd: Int32) -> Int32 {
-                  path.withCString { nativeMain($0, fd) }
-              }
-              static func stop() { nativeQuit() }
+              static func verify(fd: Int32) -> Int32 { nativeInit(fd) }
+              static func run() -> Int32 { nativeRun() }
+              static func stop() { nativeStop() }
+              static func fini() { nativeFini() }
           }
           EOF
           xcodegen generate
-          xcodebuild -project AdGuardIOS.xcodeproj -target PacketTunnel -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO DEAD_CODE_STRIPPING=NO SWIFT_OPTIMIZATION_LEVEL=-Onone STRIP_INSTALLED_PRODUCT=NO COPY_PHASE_STRIP=NO 'OTHER_LDFLAGS=$(inherited) -Wl,-u,_hev_socks5_tunnel_main -Wl,-u,_hev_socks5_tunnel_quit' build
+          xcodebuild -project AdGuardIOS.xcodeproj -target PacketTunnel -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO DEAD_CODE_STRIPPING=NO SWIFT_OPTIMIZATION_LEVEL=-Onone STRIP_INSTALLED_PRODUCT=NO COPY_PHASE_STRIP=NO 'OTHER_LDFLAGS=$(inherited) -Wl,-u,_hev_socks5_tunnel_init -Wl,-u,_hev_socks5_tunnel_run -Wl,-u,_hev_socks5_tunnel_stop -Wl,-u,_hev_socks5_tunnel_fini' build
           BIN=$(find build -path '*/PacketTunnel.appex/PacketTunnel' -type f -print -quit)
           test -n "$BIN"
           xcrun nm "$BIN" > /tmp/packet-tunnel-symbols
-          grep -E ' [Tt] _hev_socks5_tunnel_main$' /tmp/packet-tunnel-symbols
-          grep -E ' [Tt] _hev_socks5_tunnel_quit$' /tmp/packet-tunnel-symbols
+          grep -E ' [Tt] _hev_socks5_tunnel_init$' /tmp/packet-tunnel-symbols
+          grep -E ' [Tt] _hev_socks5_tunnel_fini$' /tmp/packet-tunnel-symbols
+          grep -E ' [Tt] _hev_socks5_tunnel_run$' /tmp/packet-tunnel-symbols
+          grep -E ' [Tt] _hev_socks5_tunnel_stop$' /tmp/packet-tunnel-symbols
