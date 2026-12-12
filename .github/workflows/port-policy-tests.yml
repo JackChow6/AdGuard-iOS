@@ -18,7 +18,7 @@ jobs:
           PY
       - name: Compile and execute policy tests
         run: |
-          swiftc -O Sources/PacketTunnel/SOCKS5Request.swift Sources/PacketTunnel/SOCKS5UDPDatagram.swift Sources/PacketTunnel/OriginalPortPolicy.swift Sources/PacketTunnel/OriginalIPv4Policy.swift Tests/PortPolicy/main.swift -o /tmp/port-policy-tests
+          swiftc -O Sources/PacketTunnel/SOCKS5Request.swift Sources/PacketTunnel/SOCKS5UDPDatagram.swift Sources/PacketTunnel/OriginalPortPolicy.swift Sources/PacketTunnel/OriginalIPv4Policy.swift Sources/PacketTunnel/TunnelPacketFrame.swift Sources/PacketTunnel/TunnelSocketPair.swift Tests/PortPolicy/main.swift -o /tmp/port-policy-tests
           /tmp/port-policy-tests /tmp/filter_15.txt
 
       - name: Live SOCKS5 TCP integration
