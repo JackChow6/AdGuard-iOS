@@ -146,7 +146,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } else {
             do {
                 let upstream = try await forwardDoH(parsed.payload)
-                if containsBlockedAlias(upstream) {
+                if !matches(question.name, in: allowedDomains), try containsBlockedAlias(upstream) {
                     dnsResponse = makeNXDomain(query: parsed.payload, questionEnd: question.endOffset)
                 } else {
                     dnsResponse = upstream
@@ -170,19 +170,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     // Inspect CNAME answers using the same original APK domain rules.
-    private func containsBlockedAlias(_ dns: Data) -> Bool {
-        guard let question = parseDNSQuestion(dns) else { return false }
+    private func containsBlockedAlias(_ dns: Data) throws -> Bool {
+        guard let question = parseDNSQuestion(dns) else { throw URLError(.badServerResponse) }
         var offset = question.endOffset
         for _ in 0..<Int(read16(dns, 6)) {
             guard let owner = decodeDNSName(dns, at: offset),
-                  owner.end + 10 <= dns.count else { return false }
+                  owner.end + 10 <= dns.count else { throw URLError(.badServerResponse) }
             let type = read16(dns, owner.end)
             let length = Int(read16(dns, owner.end + 8))
             let start = owner.end + 10
-            guard start + length <= dns.count else { return false }
-            if type == 5, let alias = decodeDNSName(dns, at: start),
-               alias.end == start + length, isBlocked(alias.name) {
-                return true
+            guard start + length <= dns.count else { throw URLError(.badServerResponse) }
+            if type == 5 {
+                guard let alias = decodeDNSName(dns, at: start), alias.end == start + length else {
+                    throw URLError(.badServerResponse)
+                }
+                if isBlocked(alias.name) { return true }
             }
             offset = start + length
         }
