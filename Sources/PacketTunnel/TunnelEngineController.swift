@@ -107,6 +107,17 @@ final class TunnelEngineController {
 
     private var preparedConfig: String?
 
+
+    func trafficStats(completion: @escaping (NativeTunnelEngine.TrafficStats?) -> Void) {
+        queue.async {
+            guard self.engineStarted, let engine = self.engine else {
+                completion(nil)
+                return
+            }
+            completion(engine.trafficStats())
+        }
+    }
+
     func forwardPackets(_ packets: [Data], protocols: [NSNumber]) {
         queue.async {
             guard self.engineStarted, self.stopCompletions.isEmpty, !self.releasing else { return }
