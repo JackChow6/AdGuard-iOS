@@ -51,7 +51,9 @@ jobs:
           test -d "$APP_PATH/PlugIns/PacketTunnel.appex"
           # Explicitly put each resource in the extension bundle that reads it.
           cp Sources/SafariBlocker/BlockerRules.json "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
+          cp Sources/AdGuardIOS/Resources/filter_15.txt "$APP_PATH/filter_15.txt"
           cp Sources/AdGuardIOS/Resources/filter_15.txt "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
+          cmp "$APP_PATH/filter_15.txt" "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
           test -s "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
           test -s "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
           for EXT in SafariBlocker PacketTunnel; do
