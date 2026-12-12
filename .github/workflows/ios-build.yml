@@ -25,7 +25,8 @@ jobs:
           else
             echo 'Original APK resource archive not present; keeping the currently committed Safari rules.'
           fi
-
+          test -s Sources/AdGuardIOS/Resources/filter_15.txt
+          test -s Sources/SafariBlocker/BlockerRules.json
       - name: Generate Xcode project
         run: xcodegen generate
       - name: Build simulator app
@@ -42,7 +43,15 @@ jobs:
         run: |
           APP_PATH="build/Build/Products/Debug-iphonesimulator/AdGuardIOS.app"
           test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/SafariBlocker.appex"
+          test -d "$APP_PATH/PlugIns/PacketTunnel.appex"
+          cp Sources/SafariBlocker/BlockerRules.json "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
+          cp Sources/AdGuardIOS/Resources/filter_15.txt "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
+          test -s "$APP_PATH/PlugIns/SafariBlocker.appex/BlockerRules.json"
+          test -s "$APP_PATH/PlugIns/PacketTunnel.appex/filter_15.txt"
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" AdGuardIOS-Simulator.zip
+          unzip -l AdGuardIOS-Simulator.zip | grep -q "AdGuardIOS.app/PlugIns/SafariBlocker.appex/BlockerRules.json"
+          unzip -l AdGuardIOS-Simulator.zip | grep -q "AdGuardIOS.app/PlugIns/PacketTunnel.appex/filter_15.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: AdGuardIOS-Simulator
