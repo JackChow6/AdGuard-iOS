@@ -22,6 +22,8 @@ jobs:
             cp /tmp/adguard-apk/apk_original/dns_providers.json Sources/AdGuardIOS/Resources/dns_providers.json
             cp /tmp/adguard-apk/apk_original/main_dns_providers.json Sources/AdGuardIOS/Resources/main_dns_providers.json
             python3 scripts/generate_safari_rules.py
+            python3 -m json.tool Sources/AdGuardIOS/Resources/main_dns_providers.json
+            python3 -m json.tool Sources/AdGuardIOS/Resources/dns_providers.json
           else
             echo 'Original APK resource archive not present; keeping the currently committed Safari rules.'
           fi
