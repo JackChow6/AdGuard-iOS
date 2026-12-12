@@ -145,7 +145,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             dnsResponse = makeNXDomain(query: parsed.payload, questionEnd: question.endOffset)
         } else {
             do {
-                dnsResponse = try await forwardDoH(parsed.payload)
+                let upstream = try await forwardDoH(parsed.payload)
+                if containsBlockedAlias(upstream) {
+                    dnsResponse = makeNXDomain(query: parsed.payload, questionEnd: question.endOffset)
+                } else {
+                    dnsResponse = upstream
+                }
             } catch {
                 // Fail closed for DNS: return SERVFAIL rather than leak a plaintext query.
                 dnsResponse = makeServerFailure(query: parsed.payload, questionEnd: question.endOffset)
@@ -162,6 +167,55 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         ) else { return }
 
         packetFlow.writePackets([responsePacket], withProtocols: [NSNumber(value: protocolNumber)])
+    }
+
+    // Inspect CNAME answers using the same original APK domain rules.
+    private func containsBlockedAlias(_ dns: Data) -> Bool {
+        guard let question = parseDNSQuestion(dns) else { return false }
+        var offset = question.endOffset
+        for _ in 0..<Int(read16(dns, 6)) {
+            guard let owner = decodeDNSName(dns, at: offset),
+                  owner.end + 10 <= dns.count else { return false }
+            let type = read16(dns, owner.end)
+            let length = Int(read16(dns, owner.end + 8))
+            let start = owner.end + 10
+            guard start + length <= dns.count else { return false }
+            if type == 5, let alias = decodeDNSName(dns, at: start),
+               alias.end == start + length, isBlocked(alias.name) {
+                return true
+            }
+            offset = start + length
+        }
+        return false
+    }
+
+    private func decodeDNSName(_ dns: Data, at start: Int) -> (name: String, end: Int)? {
+        var cursor = start
+        var end: Int?
+        var visited = Set<Int>()
+        var labels = [String]()
+        var expandedLength = 1
+        while cursor < dns.count, visited.insert(cursor).inserted, visited.count <= 128 {
+            let length = Int(dns[cursor])
+            if length == 0 {
+                return (labels.joined(separator: "."), end ?? cursor + 1)
+            }
+            if length & 0xc0 == 0xc0 {
+                guard cursor + 1 < dns.count else { return nil }
+                let pointer = ((length & 0x3f) << 8) | Int(dns[cursor + 1])
+                guard pointer < cursor else { return nil }
+                if end == nil { end = cursor + 2 }
+                cursor = pointer
+                continue
+            }
+            guard length < 64, cursor + 1 + length <= dns.count,
+                  let label = String(data: dns.subdata(in: (cursor + 1)..<(cursor + 1 + length)), encoding: .ascii) else { return nil }
+            expandedLength += length + 1
+            guard expandedLength <= 255 else { return nil }
+            labels.append(label)
+            cursor += length + 1
+        }
+        return nil
     }
 
     private func isBlocked(_ hostname: String) -> Bool {
