@@ -1,5 +1,6 @@
 """Audit original APK port rules without changing or enforcing them."""
 import collections
+import ipaddress
 import pathlib
 import re
 import sys
@@ -12,6 +13,7 @@ with zipfile.ZipFile(archive) as z:
         raise SystemExit(f"Expected exactly one filter_15.txt, found {len(names)}")
     lines = z.read(names[0]).decode("utf-8-sig").splitlines()
 ports = collections.Counter()
+addresses = collections.Counter()
 unsupported = []
 for line in lines:
     line = line.strip()
@@ -21,10 +23,18 @@ for line in lines:
     if match and 1 <= int(match[1]) <= 65535:
         ports[int(match[1])] += 1
     else:
-        unsupported.append(line)
+        try:
+            if not line.startswith('*:'):
+                raise ValueError('unknown prefix')
+            address = ipaddress.IPv4Address(line[2:-len('$network')])
+            addresses[str(address)] += 1
+        except ValueError:
+            unsupported.append(line)
 print("Numeric port rules:", sum(ports.values()))
 print("Unique ports:", len(ports))
 print("Duplicate rules:", sum(ports.values()) - len(ports))
+print("IPv4 address rules:", sum(addresses.values()))
+print("Unique IPv4 addresses:", len(addresses))
 print("Unsupported rules:", len(unsupported))
 print("Common service ports present:", sorted(set(ports) & {22, 53, 80, 123, 443, 853, 993, 5223}))
 for line in unsupported:
