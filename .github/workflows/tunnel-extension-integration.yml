@@ -1,0 +1,49 @@
+name: PacketTunnel Native Integration Probe
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/tunnel-extension-integration.yml'
+jobs:
+  probe:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Build native engine from tagged source
+        run: |
+          git clone --recursive --branch 2.21.0 https://github.com/heiher/hev-socks5-tunnel.git /tmp/hev-tunnel
+          cd /tmp/hev-tunnel
+          ./build-apple.sh
+      - name: Link engine into experimental extension build
+        run: |
+          mkdir -p Vendor
+          cp -R /tmp/hev-tunnel/HevSocks5Tunnel.xcframework Vendor/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("project.yml")
+          s = p.read_text()
+          marker = "  PacketTunnel:\n    type: app-extension\n"
+          assert marker in s
+          s = s.replace(marker, marker + "    dependencies:\n      - framework: Vendor/HevSocks5Tunnel.xcframework\n        embed: false\n", 1)
+          p.write_text(s)
+          PY
+          cat > Sources/PacketTunnel/NativeTunnelLinkProbe.swift <<'EOF'
+          import Foundation
+          @_silgen_name("hev_socks5_tunnel_main")
+          private func nativeMain(_ path: UnsafePointer<CChar>, _ fd: Int32) -> Int32
+          @_silgen_name("hev_socks5_tunnel_quit")
+          private func nativeQuit()
+          enum NativeTunnelLinkProbe {
+              static func run(path: String, fd: Int32) -> Int32 {
+                  path.withCString { nativeMain($0, fd) }
+              }
+              static func stop() { nativeQuit() }
+          }
+          EOF
+          xcodegen generate
+          xcodebuild -project AdGuardIOS.xcodeproj -target PacketTunnel -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO DEAD_CODE_STRIPPING=NO build
+          BIN=$(find build -path '*/PacketTunnel.appex/PacketTunnel' -type f -print -quit)
+          test -n "$BIN"
+          xcrun nm "$BIN" | grep ' _hev_socks5_tunnel_main$'
+          xcrun nm "$BIN" | grep ' _hev_socks5_tunnel_quit$'
