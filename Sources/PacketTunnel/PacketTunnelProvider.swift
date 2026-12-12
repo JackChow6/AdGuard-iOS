@@ -36,7 +36,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     self.engineController = nil
                     completionHandler(error)
                 case .success:
-                    controller.startPrepared { startResult in
+                    controller.startPrepared(onUnexpectedExit: { [weak self] error in
+                        self?.cancelTunnelWithError(error)
+                    }) { startResult in
                         guard !self.stopped else {
                             controller.stopEngine {}
                             return
