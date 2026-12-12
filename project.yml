@@ -46,6 +46,9 @@ targets:
   PacketTunnel:
     type: app-extension
     platform: iOS
+    dependencies:
+      - framework: Sources/PacketTunnel/Frameworks/HevSocks5Tunnel.xcframework
+        embed: false
     sources:
       - path: Sources/PacketTunnel
         excludes:
