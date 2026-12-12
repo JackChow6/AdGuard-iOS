@@ -32,6 +32,10 @@ targets:
     platform: iOS
     sources:
       - path: Sources/SafariBlocker
+        excludes:
+          - BlockerRules.json
+    resources:
+      - path: Sources/SafariBlocker/BlockerRules.json
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.adguardios.SafariBlocker
