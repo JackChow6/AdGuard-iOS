@@ -48,6 +48,36 @@ final class NativeTunnelEngine {
         if shouldQuit { hev_socks5_tunnel_quit() }
     }
 
+
+    struct TrafficStats {
+        let transmittedPackets: UInt64
+        let transmittedBytes: UInt64
+        let receivedPackets: UInt64
+        let receivedBytes: UInt64
+    }
+
+    func trafficStats() -> TrafficStats {
+        var txPackets: Int = 0
+        var txBytes: Int = 0
+        var rxPackets: Int = 0
+        var rxBytes: Int = 0
+        withUnsafeMutablePointer(to: &txPackets) { txp in
+            withUnsafeMutablePointer(to: &txBytes) { txb in
+                withUnsafeMutablePointer(to: &rxPackets) { rxp in
+                    withUnsafeMutablePointer(to: &rxBytes) { rxb in
+                        hev_socks5_tunnel_stats(txp, txb, rxp, rxb)
+                    }
+                }
+            }
+        }
+        return TrafficStats(
+            transmittedPackets: UInt64(max(0, txPackets)),
+            transmittedBytes: UInt64(max(0, txBytes)),
+            receivedPackets: UInt64(max(0, rxPackets)),
+            receivedBytes: UInt64(max(0, rxBytes))
+        )
+    }
+
     var isRunning: Bool {
         lock.lock()
         defer { lock.unlock() }
