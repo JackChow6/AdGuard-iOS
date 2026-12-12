@@ -169,7 +169,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
               (200...299).contains(http.statusCode), data.count >= 12,
               query.count >= 12,
               data[0] == query[0], data[1] == query[1],
-              data[2] & 0x80 != 0 else {
+              data[2] & 0x80 != 0,
+              let requestQuestion = parseDNSQuestion(query),
+              let responseQuestion = parseDNSQuestion(data),
+              requestQuestion.name.lowercased() == responseQuestion.name.lowercased(),
+              query.subdata(in: (requestQuestion.endOffset - 4)..<requestQuestion.endOffset) ==
+                data.subdata(in: (responseQuestion.endOffset - 4)..<responseQuestion.endOffset) else {
             throw URLError(.badServerResponse)
         }
         return data
