@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var appGroupAvailable = false
     @State private var isEnabled = true
     @State private var isProtectionBusy = false
+    @State private var experimentalIPv4Blocking = false
     @State private var dnsTestDomain = "doubleclick.net"
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
     @State private var isDNSLoading = false
@@ -46,7 +47,7 @@ struct ContentView: View {
                                     message = "已请求关闭 VPN 和系统 DNS；Safari 系统开关需手动关闭"
                                 } else {
                                     if !systemDNS.isConfigured { await systemDNS.installAdGuardDNS() }
-                                    if !packetTunnel.isConnected { await packetTunnel.configureAndStart() }
+                                    if !packetTunnel.isConnected { await packetTunnel.configureAndStart(experimentalIPv4Blocking: experimentalIPv4Blocking) }
                                     reloadSafari()
                                 }
                                 await systemDNS.refresh()
@@ -114,6 +115,10 @@ struct ContentView: View {
                 }
 
                 Section("VPN 隧道（DNS 过滤）") {
+                    Toggle("实验性 IPv4 拦截", isOn: $experimentalIPv4Blocking)
+                        .disabled(packetTunnel.isConnected || packetTunnel.isBusy || isProtectionBusy)
+                    Text("默认关闭。开启后，下次启动 VPN 时尝试拦截原 APK 中的 IPv4 地址形式规则。原版匹配语义尚未确认，可能影响部分连接；如有异常，请停止 VPN 并关闭此选项。")
+                        .font(.caption).foregroundStyle(.secondary)
                     Label(packetTunnel.status,
                           systemImage: packetTunnel.isConnected ? "lock.shield.fill" : "network")
                         .foregroundStyle(packetTunnel.isConnected ? .green : .secondary)
@@ -122,7 +127,7 @@ struct ContentView: View {
                             if packetTunnel.isConnected {
                                 await packetTunnel.stop()
                             } else {
-                                await packetTunnel.configureAndStart()
+                                await packetTunnel.configureAndStart(experimentalIPv4Blocking: experimentalIPv4Blocking)
                             }
                         }
                     } label: {
@@ -135,7 +140,7 @@ struct ContentView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(packetTunnel.isConnected ? .red : .blue)
                     .disabled(packetTunnel.isBusy)
-                    Text("此隧道仅接管系统发往虚拟 DNS 地址的 UDP/53 查询，匹配 APK 原始 DNS 规则后通过 Cloudflare DoH 转发。普通网络流量不经过隧道；当前不支持 DNS-over-TCP、IPv6 扩展头和分片 DNS 包。")
+                    Text("此隧道仅接管系统发往虚拟 DNS 地址的 UDP/53 查询，匹配 APK 原始 DNS 规则后通过 Cloudflare DoH 转发。未启用实验性 IPv4 拦截时，普通网络流量不经过隧道；当前不支持 DNS-over-TCP、IPv6 扩展头和分片 DNS 包。")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("首次启动需要 iOS 授权添加 VPN 配置。若签名没有 Apple 授权的 packet-tunnel-provider 权限，系统会拒绝启动。")
                         .font(.caption2).foregroundStyle(.secondary)
