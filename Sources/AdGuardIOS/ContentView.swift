@@ -118,10 +118,10 @@ struct ContentView: View {
                 Section("VPN 隧道") {
                     Toggle("实验性全局 TCP / UDP 转发", isOn: $experimentalNativeEngine)
                         .disabled(packetTunnel.isConnected || packetTunnel.isBusy || isProtectionBusy)
-                    Text("仅用于测试，默认关闭。可能导致网络中断，出现异常请立即停止 VPN。开启时不同时启用实验性 IPv4 地址拦截。")
+                    Text("仅用于测试，默认关闭。可能导致网络中断，出现异常请立即停止 VPN。可与实验性 IPv4 地址拦截同时启用。")
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("实验性 IPv4 拦截", isOn: $experimentalIPv4Blocking)
-                        .disabled(experimentalNativeEngine || packetTunnel.isConnected || packetTunnel.isBusy || isProtectionBusy)
+                        .disabled(packetTunnel.isConnected || packetTunnel.isBusy || isProtectionBusy)
                     Text("默认关闭。开启后，下次启动 VPN 时尝试拦截原 APK 中的 IPv4 地址形式规则。原版匹配语义尚未确认，可能影响部分连接；如有异常，请停止 VPN 并关闭此选项。")
                         .font(.caption).foregroundStyle(.secondary)
                     Label(packetTunnel.status,
