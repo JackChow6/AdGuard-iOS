@@ -114,7 +114,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func readPackets() {
         guard !stopped else { return }
         packetFlow.readPackets { [weak self] packets, protocols in
-            guard let self else { return }
+            guard let self, !self.stopped else { return }
             for (packet, proto) in zip(packets, protocols) {
                 Task { await self.process(packet: packet, protocolNumber: proto.int32Value) }
             }
