@@ -11,6 +11,7 @@ final class TunnelEngineController {
     private var busy = false
     private var engine: NativeTunnelEngine?
     private var engineStarted = false
+    private var engineStopCompletion: (() -> Void)?
 
     init(ruleText: String) {
         listener = SOCKS5LocalListener(policy: OriginalPortPolicy(ruleText: ruleText))
@@ -74,6 +75,11 @@ final class TunnelEngineController {
                 try engine.start(configuration: config, tunFileDescriptor: pair.engineFD) { result in
                     self.queue.async {
                         self.engineStarted = false
+                        self.engine = nil
+                        if let stopped = self.engineStopCompletion {
+                            self.engineStopCompletion = nil
+                            stopped()
+                        }
                         if result != 0 {
                             self.busy = false
                             completion(.failure(NSError(domain: "TunnelEngineController", code: Int(result))))
@@ -96,10 +102,14 @@ final class TunnelEngineController {
 
     func stopEngine(completion: @escaping () -> Void) {
         queue.async {
-            self.engine?.stop()
-            self.engine = nil
-            self.engineStarted = false
-            self.releasePreparedResources(completion: completion)
+            guard let engine = self.engine, self.engineStarted else {
+                self.releasePreparedResources(completion: completion)
+                return
+            }
+            self.engineStopCompletion = {
+                self.releasePreparedResources(completion: completion)
+            }
+            engine.stop()
         }
     }
 
