@@ -7,6 +7,7 @@ import Darwin
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let dohURL = URL(string: "https://cloudflare-dns.com/dns-query")!
     private var blockedDomains = Set<String>()
+    private var allowedDomains = Set<String>()
     private var stopped = false
 
     override func startTunnel(options: [String: NSObject]?,
@@ -59,8 +60,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return false
         }
         var parsed = Set<String>()
+        var exceptions = Set<String>()
         for rawLine in text.split(whereSeparator: \.isNewline) {
-            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            let original = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            let exception = original.hasPrefix("@@")
+            let line = exception ? String(original.dropFirst(2)) : original
             guard line.hasPrefix("||"), line.hasSuffix("^"),
                   !line.contains("$"), !line.contains("*") else { continue }
             let host = String(line.dropFirst(2).dropLast()).lowercased()
@@ -68,9 +72,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                   host.unicodeScalars.allSatisfy({
                       CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-.").contains($0)
                   }) else { continue }
-            parsed.insert(host)
+            if exception { exceptions.insert(host) } else { parsed.insert(host) }
         }
         blockedDomains = parsed
+        allowedDomains = exceptions
         return !parsed.isEmpty
     }
 
@@ -117,9 +122,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func isBlocked(_ hostname: String) -> Bool {
         var host = hostname.lowercased()
         if host.hasSuffix(".") { host.removeLast() }
+        if matches(host, in: allowedDomains) { return false }
+        return matches(host, in: blockedDomains)
+    }
+
+    private func matches(_ host: String, in domains: Set<String>) -> Bool {
         var candidate = host
         while !candidate.isEmpty {
-            if blockedDomains.contains(candidate) { return true }
+            if domains.contains(candidate) { return true }
             guard let dot = candidate.firstIndex(of: ".") else { break }
             candidate = String(candidate[candidate.index(after: dot)...])
         }
