@@ -134,6 +134,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
         guard let parsed = parseUDP(packet: packet, protocolNumber: protocolNumber),
+              parsed.destinationAddress == Data(parsed.ipv6 ? [0xfd, 0x00, 0xad, 0xad, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2] : [198, 18, 0, 2]),
               parsed.destinationPort == 53,
               parsed.payload.count >= 12,
               parsed.payload[2] & 0xf8 == 0,
