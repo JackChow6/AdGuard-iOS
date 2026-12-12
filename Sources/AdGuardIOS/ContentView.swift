@@ -2,16 +2,16 @@ import SwiftUI
 import SafariServices
 
 struct ContentView: View {
-    @State private var filterURL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+    @State private var filterURL = ""
     @State private var isLoading = false
-    @State private var message = "内置基础域名规则已就绪"
-    @State private var ruleCount = RuleEngine.starterRules().count
-    @State private var sourceName = "内置规则"
+    @State private var message = "正在载入原 APK 规则"
+    @State private var ruleCount = 0
+    @State private var sourceName = "原 APK filter_15.txt"
     @State private var appGroupAvailable = false
     @State private var isEnabled = true
     @State private var isProtectionBusy = false
     @State private var experimentalIPv4Blocking = false
-    @State private var dnsTestDomain = "doubleclick.net"
+    @State private var dnsTestDomain = ""
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
     @State private var isDNSLoading = false
     @StateObject private var systemDNS = SystemDNSSettings()
@@ -88,7 +88,7 @@ struct ContentView: View {
                     }
                 }
                 Section("规则状态") {
-                    LabeledContent("已生成规则", value: "\(ruleCount)")
+                    LabeledContent("应用内测试域名数", value: "\(ruleCount)")
                     LabeledContent("规则来源", value: sourceName)
                     LabeledContent("规则存储", value: appGroupAvailable ? "共享规则可用" : "本机独立存储")
                     Text(message).font(.caption).foregroundStyle(.secondary)
@@ -105,7 +105,7 @@ struct ContentView: View {
                     } label: {
                         HStack {
                             if isLoading { ProgressView() }
-                            Text(isLoading ? "正在下载…" : "下载并应用规则")
+                            Text(isLoading ? "正在下载…" : "下载至应用内测试")
                         }
                     }.disabled(isLoading || !filterURL.lowercased().hasPrefix("https://"))
                     Text(appGroupAvailable
@@ -166,7 +166,7 @@ struct ContentView: View {
                             if isDNSLoading { ProgressView() }
                             Text(isDNSLoading ? "正在查询…" : "检查拦截并进行 DoH 查询")
                         }
-                    }.disabled(isDNSLoading)
+                    }.disabled(isDNSLoading || dnsTestDomain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Text(dnsMessage).font(.caption).foregroundStyle(.secondary)
                     Text("这是应用内 DNS 检测工具，尚未接管 iPhone 系统 DNS，也不会自动过滤其他 App 流量。")
                         .font(.caption2).foregroundStyle(.secondary)
@@ -186,7 +186,7 @@ struct ContentView: View {
             .navigationTitle("AdGuard")
             .task {
                 appGroupAvailable = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: RuleEngine.appGroup) != nil
-                saveStarterRules()
+                loadOriginalRules()
                 await systemDNS.refresh()
                 await packetTunnel.refresh()
             }
@@ -201,13 +201,18 @@ struct ContentView: View {
 
     private func saveStarterRules() {
         do {
-            let rules = RuleEngine.starterRules()
-            try RuleEngine.write(rules)
-            try DNSFilterEngine.saveDomains(Set(RuleEngine.starterDomains))
-            ruleCount = rules.count
-            message = appGroupAvailable
-                ? "基础规则已保存，Safari 可读取共享规则"
-                : "基础规则已保存在 App 本地；Safari 使用安装包内置规则（无共享容器）"
+            guard let url = Bundle.main.url(forResource: "filter_15", withExtension: "txt") ?? Bundle.main.url(forResource: "filter_15", withExtension: "txt", subdirectory: "Resources") else {
+                throw NSError(domain: "AdGuard", code: 3, userInfo: [NSLocalizedDescriptionKey: "缺少原 APK 规则文件"])
+            }
+            let text = try String(contentsOf: url, encoding: .utf8)
+            let result = RuleEngine.build(from: text)
+            guard !result.domains.isEmpty else {
+                throw NSError(domain: "AdGuard", code: 4, userInfo: [NSLocalizedDescriptionKey: "原 APK 域名规则为空"])
+            }
+            try DNSFilterEngine.saveDomains(result.domains)
+            ruleCount = result.domains.count
+            sourceName = "原 APK filter_15.txt"
+            message = "已载入原 APK 域名规则；网络规则由 VPN 单独处理"
         } catch {
             message = "本地规则保存失败：\(error.localizedDescription)"
         }
@@ -233,7 +238,7 @@ struct ContentView: View {
             }
             try RuleEngine.write(result.rules)
             try DNSFilterEngine.saveDomains(result.domains)
-            ruleCount = result.rules.count
+            ruleCount = result.domains.count
             sourceName = url.host ?? "远程列表"
             message = appGroupAvailable
                 ? "已导入 \(result.acceptedDomains) 条规则；忽略 \(result.ignoredLines) 行"
