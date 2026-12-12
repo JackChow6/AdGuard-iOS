@@ -11,6 +11,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var originalNetworkPorts = Set<UInt16>()
     private var originalNetworkIPv4 = Set<String>()
     private var stopped = false
+    private var originalRuleText = ""
+    private var engineController: TunnelEngineController?
+    private var nativeEngineEnabled = false
 
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
@@ -22,6 +25,45 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
 
+        nativeEngineEnabled = (options?["experimentalNativeEngine"] as? NSNumber)?.boolValue == true
+        if nativeEngineEnabled {
+            guard let ruleURL = Bundle.main.url(forResource: "filter_15", withExtension: "txt"),
+                  let ruleText = try? String(contentsOf: ruleURL, encoding: .utf8) else {
+                completionHandler(NSError(domain: "AdGuardPacketTunnel", code: 1003))
+                return
+            }
+            originalRuleText = ruleText
+            let controller = TunnelEngineController(ruleText: ruleText)
+            engineController = controller
+            controller.prepare(flow: packetFlow) { [weak self] result in
+                guard let self, !self.stopped else { return }
+                switch result {
+                case .failure(let error):
+                    self.engineController = nil
+                    completionHandler(error)
+                case .success:
+                    controller.startPrepared { startResult in
+                        guard !self.stopped else {
+                            controller.stopEngine {}
+                            return
+                        }
+                        switch startResult {
+                        case .failure(let error):
+                            self.engineController = nil
+                            completionHandler(error)
+                        case .success:
+                            self.applyTunnelSettings(options: options, completionHandler: completionHandler)
+                        }
+                    }
+                }
+            }
+            return
+        }
+        applyTunnelSettings(options: options, completionHandler: completionHandler)
+    }
+
+    private func applyTunnelSettings(options: [String: NSObject]?,
+                                     completionHandler: @escaping (Error?) -> Void) {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.255.0"])
         ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "198.18.0.2",
@@ -59,7 +101,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func stopTunnel(with reason: NEProviderStopReason,
                              completionHandler: @escaping () -> Void) {
         stopped = true
-        completionHandler()
+        if let controller = engineController {
+            controller.stopEngine {
+                self.engineController = nil
+                completionHandler()
+            }
+        } else {
+            completionHandler()
+        }
     }
 
     private func loadOriginalRules() -> Bool {
@@ -116,17 +165,27 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         packetFlow.readPackets { [weak self] packets, protocols in
             guard let self, !self.stopped else { return }
             for (packet, proto) in zip(packets, protocols) {
-                Task { await self.process(packet: packet, protocolNumber: proto.int32Value) }
+                if self.isSyntheticDNS(packet: packet, protocolNumber: proto.int32Value) {
+                    Task { await self.process(packet: packet, protocolNumber: proto.int32Value) }
+                } else if self.nativeEngineEnabled {
+                    self.engineController?.forwardPackets([packet], protocols: [proto])
+                }
             }
             self.readPackets()
         }
     }
 
+    private func isSyntheticDNS(packet: Data, protocolNumber: Int32) -> Bool {
+        guard let udp = parseUDP(packet: packet, protocolNumber: protocolNumber),
+              udp.destinationPort == 53 else { return false }
+        let target = udp.ipv6
+            ? Data([0xfd, 0x00, 0xad, 0xad, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2])
+            : Data([198, 18, 0, 2])
+        return udp.destinationAddress == target
+    }
+
     private func process(packet: Data, protocolNumber: Int32) async {
         guard !stopped else { return }
-        // Never answer DNS requests addressed to an experimental blocked IP route.
-        if protocolNumber == AF_INET, packet.count >= 20,
-           Array(packet[16..<20]) != [198, 18, 0, 2] { return }
         // Enforce original port rules only for traffic already delivered to this tunnel.
         // Ordinary application traffic is not routed here; do not advertise global filtering.
         if let udp = parseUDP(packet: packet, protocolNumber: protocolNumber),
