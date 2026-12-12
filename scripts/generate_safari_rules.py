@@ -39,13 +39,16 @@ def main():
     rules = []
     for domain in sorted(domains):
         escaped = re.escape(domain)
-        rules.append({
-            "trigger": {
-                "url-filter": f"(^|[/:.]){escaped}([/:?#]|$)",
-                "resource-type": resource_types
-            },
-            "action": {"type": "block"}
-        })
+        # WebKit content blocker regex does not support alternation.
+        # Separate exact hosts and subdomains; anchor to the URL authority.
+        for pattern in (f"^https?://{escaped}[/:]", f"^https?://[^/@:]+\\.{escaped}[/:]"):
+            rules.append({
+                "trigger": {
+                    "url-filter": pattern,
+                    "resource-type": resource_types
+                },
+                "action": {"type": "block"}
+            })
     OUTPUT.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Generated {len(rules)} Safari rules directly from APK filter_15.txt; "
           f"left {unsupported} non-domain/unsupported source lines unchanged.")
