@@ -6,6 +6,7 @@ final class SOCKS5LocalListener {
     private let queue = DispatchQueue(label: "adguard.socks5.listener")
     private let policy: OriginalPortPolicy
     private var listener: NWListener?
+    private var pendingStart: ((Result<UInt16, Error>) -> Void)?
     private var sessions: [UUID: SOCKS5TCPSession] = [:]
 
     init(policy: OriginalPortPolicy) {
@@ -23,28 +24,24 @@ final class SOCKS5LocalListener {
                 parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
                 let listener = try NWListener(using: parameters)
                 self.listener = listener
-                var reported = false
+                self.pendingStart = completion
                 listener.stateUpdateHandler = { [weak self, weak listener] state in
                     guard let self, let listener, self.listener === listener else { return }
                     switch state {
                     case .ready:
-                        if !reported, let port = listener.port {
-                            reported = true
-                            completion(.success(port.rawValue))
+                        if let port = listener.port {
+                            self.finishStart(.success(port.rawValue))
                         }
                     case .failed(let error):
-                        if !reported { reported = true; completion(.failure(error)) }
+                        self.finishStart(.failure(error))
                         self.stopOnQueue()
                     case .cancelled:
-                        if !reported {
-                            reported = true
-                            completion(.failure(NSError(domain: "SOCKS5LocalListener", code: 2)))
-                        }
+                        self.stopOnQueue()
                     default: break
                     }
                 }
-                listener.newConnectionHandler = { [weak self] connection in
-                    guard let self, self.listener != nil, self.sessions.count < 64,
+                listener.newConnectionHandler = { [weak self, weak listener] connection in
+                    guard let self, let listener, self.listener === listener, self.sessions.count < 64,
                           case let .hostPort(host, _) = connection.endpoint,
                           host == NWEndpoint.Host("127.0.0.1") else {
                         connection.cancel()
@@ -69,11 +66,21 @@ final class SOCKS5LocalListener {
         }
     }
 
-    func stop() {
-        queue.async { self.stopOnQueue() }
+    func stop(completion: @escaping () -> Void = {}) {
+        queue.async {
+            self.stopOnQueue()
+            completion()
+        }
+    }
+
+    private func finishStart(_ result: Result<UInt16, Error>) {
+        let callback = pendingStart
+        pendingStart = nil
+        callback?(result)
     }
 
     private func stopOnQueue() {
+        finishStart(.failure(NSError(domain: "SOCKS5LocalListener", code: 2)))
         listener?.cancel()
         listener = nil
         let active = Array(sessions.values)
