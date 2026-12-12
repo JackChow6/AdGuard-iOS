@@ -31,6 +31,27 @@ jobs:
           }
           EOF
           xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 /tmp/tun-probe.c "$T" -o /tmp/tun-probe
+      - name: Execute native macOS API negative startup probe
+        run: |
+          set -eu
+          T=$(find tunnel/HevSocks5Tunnel.xcframework -path '*/macos-*/*.a' -print -quit)
+          test -n "$T"
+          cat > /tmp/native-probe.c <<'EOF'
+          #include <stdint.h>
+          #include <stdio.h>
+          #include <string.h>
+          #include <unistd.h>
+          extern int hev_socks5_tunnel_main_from_str(const unsigned char *, unsigned int, int);
+          int main(void) {
+              alarm(10);
+              const char *invalid = "tunnel: [";
+              int result = hev_socks5_tunnel_main_from_str((const unsigned char *)invalid, (unsigned int)strlen(invalid), -1);
+              printf("Invalid configuration startup result: %d\n", result);
+              return result == 0 ? 1 : 0;
+          }
+          EOF
+          xcrun --sdk macosx clang /tmp/native-probe.c "$T" -o /tmp/native-probe
+          /tmp/native-probe
       - uses: actions/upload-artifact@v4
         with:
           name: standalone-tunnel-xcframework
