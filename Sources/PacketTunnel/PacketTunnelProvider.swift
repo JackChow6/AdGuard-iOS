@@ -105,7 +105,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func process(packet: Data, protocolNumber: Int32) async {
-        guard !stopped, let parsed = parseUDP(packet: packet, protocolNumber: protocolNumber),
+        guard !stopped else { return }
+        // Enforce original port rules only for traffic already delivered to this tunnel.
+        // Ordinary application traffic is not routed here; do not advertise global filtering.
+        if let udp = parseUDP(packet: packet, protocolNumber: protocolNumber),
+           udp.destinationPort != 53, originalNetworkPorts.contains(udp.destinationPort) {
+            return
+        }
+        guard let parsed = parseUDP(packet: packet, protocolNumber: protocolNumber),
               parsed.destinationPort == 53,
               let question = parseDNSQuestion(parsed.payload) else { return }
 
