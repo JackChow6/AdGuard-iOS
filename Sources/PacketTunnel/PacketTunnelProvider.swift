@@ -135,6 +135,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         guard let parsed = parseUDP(packet: packet, protocolNumber: protocolNumber),
               parsed.destinationPort == 53,
+              parsed.payload.count >= 12,
+              parsed.payload[2] & 0xf8 == 0,
               let question = parseDNSQuestion(parsed.payload) else { return }
 
         let dnsResponse: Data
@@ -248,20 +250,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func parseDNSQuestion(_ dns: Data) -> (name: String, endOffset: Int)? {
-        guard dns.count >= 17, read16(dns, 4) > 0 else { return nil }
+        guard dns.count >= 17, read16(dns, 4) == 1 else { return nil }
         var offset = 12
         var labels = [String]()
+        var terminated = false
         while offset < dns.count {
             let length = Int(dns[offset])
             offset += 1
-            if length == 0 { break }
+            if length == 0 { terminated = true; break }
             // DNS question names in client queries should be uncompressed.
             guard length < 64, offset + length <= dns.count else { return nil }
             guard let label = String(data: dns.subdata(in: offset..<(offset + length)), encoding: .ascii) else { return nil }
             labels.append(label)
             offset += length
         }
-        guard offset + 4 <= dns.count else { return nil }
+        guard terminated, offset <= 267, offset + 4 <= dns.count else { return nil }
         return (labels.joined(separator: ".").lowercased(), offset + 4)
     }
 
