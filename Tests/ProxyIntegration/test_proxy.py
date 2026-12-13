@@ -14,10 +14,28 @@ def request(s, port):
     assert exact(s, 2) == b'\x05\x00'
     s.sendall(b'\x05\x01\x00\x01\x7f\x00\x00\x01' + struct.pack('!H', port))
     return exact(s, 10)
-with socket.socket() as server:
-    server.bind(('127.0.0.1', 0))
+def allowed_server(kind):
+    # Retain rejected sockets until selection finishes so the OS cannot
+    # immediately hand us the same blocked ephemeral port again.
+    rejected = []
+    try:
+        for _ in range(256):
+            candidate = socket.socket(socket.AF_INET, kind)
+            try:
+                candidate.bind(('127.0.0.1', 0))
+                if candidate.getsockname()[1] not in blocked:
+                    return candidate
+            except BaseException:
+                candidate.close()
+                raise
+            rejected.append(candidate)
+        raise AssertionError('Unable to allocate an unblocked test port')
+    finally:
+        for candidate in rejected:
+            candidate.close()
+
+with allowed_server(socket.SOCK_STREAM) as server:
     port = server.getsockname()[1]
-    assert port not in blocked
     server.listen()
     server.settimeout(15)
     def echo():
@@ -42,10 +60,8 @@ with socket.socket() as server:
             with socket.create_connection(('127.0.0.1', proxy), timeout=10) as s:
                 assert request(s, port)[1] == 2, port
         print('PASS: live TCP echo and all 170 original blocked ports')
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_server, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_client:
-            udp_server.bind(('127.0.0.1', 0))
+        with allowed_server(socket.SOCK_DGRAM) as udp_server, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_client:
             udp_port = udp_server.getsockname()[1]
-            assert udp_port not in blocked
             udp_server.settimeout(5)
             udp_client.settimeout(5)
             with socket.create_connection(('127.0.0.1', proxy), timeout=10) as control:
