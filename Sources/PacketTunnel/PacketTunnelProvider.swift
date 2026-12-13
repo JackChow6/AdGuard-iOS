@@ -139,22 +139,26 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         controller.bridgeStats { bridge in
             controller.trafficStats { engine in
-                var result: [String: Any] = ["engineRunning": engine != nil]
-                for (key, value) in self.ruleStatsSnapshot() { result[key] = value }
-                if let bridge {
-                    result["packetsToEngine"] = bridge.toEnginePackets
-                    result["bytesToEngine"] = bridge.toEngineBytes
-                    result["packetsFromEngine"] = bridge.fromEnginePackets
-                    result["bytesFromEngine"] = bridge.fromEngineBytes
-                    result["bridgeDroppedPackets"] = bridge.droppedPackets
+                controller.portPolicyStats { ports in
+                    var result: [String: Any] = ["engineRunning": engine != nil]
+                    for (key, value) in self.ruleStatsSnapshot() { result[key] = value }
+                    result["blockedTCPPorts"] = ports.blockedTCP
+                    result["blockedUDPPorts"] = ports.blockedUDP
+                    if let bridge {
+                        result["packetsToEngine"] = bridge.toEnginePackets
+                        result["bytesToEngine"] = bridge.toEngineBytes
+                        result["packetsFromEngine"] = bridge.fromEnginePackets
+                        result["bytesFromEngine"] = bridge.fromEngineBytes
+                        result["bridgeDroppedPackets"] = bridge.droppedPackets
+                    }
+                    if let engine {
+                        result["engineTransmittedPackets"] = engine.transmittedPackets
+                        result["engineTransmittedBytes"] = engine.transmittedBytes
+                        result["engineReceivedPackets"] = engine.receivedPackets
+                        result["engineReceivedBytes"] = engine.receivedBytes
+                    }
+                    reply(try? JSONSerialization.data(withJSONObject: result))
                 }
-                if let engine {
-                    result["engineTransmittedPackets"] = engine.transmittedPackets
-                    result["engineTransmittedBytes"] = engine.transmittedBytes
-                    result["engineReceivedPackets"] = engine.receivedPackets
-                    result["engineReceivedBytes"] = engine.receivedBytes
-                }
-                reply(try? JSONSerialization.data(withJSONObject: result))
             }
         }
     }
