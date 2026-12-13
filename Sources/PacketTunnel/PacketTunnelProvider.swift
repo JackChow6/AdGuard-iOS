@@ -15,6 +15,29 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var engineController: TunnelEngineController?
     private var nativeEngineEnabled = false
     private var experimentalIPv4Blocking = false
+    private let ruleStatsQueue = DispatchQueue(label: "adguard.rule.stats")
+    private var blockedDNSQueries: UInt64 = 0
+    private var blockedCNAMEQueries: UInt64 = 0
+    private var blockedIPv4Packets: UInt64 = 0
+
+    private func recordRuleHit(_ kind: String) {
+        ruleStatsQueue.sync {
+            switch kind {
+            case "dns": blockedDNSQueries &+= 1
+            case "cname": blockedCNAMEQueries &+= 1
+            case "ipv4": blockedIPv4Packets &+= 1
+            default: break
+            }
+        }
+    }
+
+    private func ruleStatsSnapshot() -> [String: UInt64] {
+        ruleStatsQueue.sync {
+            ["blockedDNSQueries": blockedDNSQueries,
+             "blockedCNAMEQueries": blockedCNAMEQueries,
+             "blockedIPv4Packets": blockedIPv4Packets]
+        }
+    }
 
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
@@ -117,6 +140,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         controller.bridgeStats { bridge in
             controller.trafficStats { engine in
                 var result: [String: Any] = ["engineRunning": engine != nil]
+                for (key, value) in self.ruleStatsSnapshot() { result[key] = value }
                 if let bridge {
                     result["packetsToEngine"] = bridge.toEnginePackets
                     result["bytesToEngine"] = bridge.toEngineBytes
@@ -206,6 +230,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 if self.isSyntheticDNS(packet: packet, protocolNumber: proto.int32Value) {
                     Task { await self.process(packet: packet, protocolNumber: proto.int32Value) }
                 } else if self.experimentalIPv4Blocking && self.matchesOriginalIPv4(packet, family: proto.int32Value) {
+                    self.recordRuleHit("ipv4")
                     continue
                 } else if self.nativeEngineEnabled {
                     self.engineController?.forwardPackets([packet], protocols: [proto])
@@ -245,11 +270,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         let dnsResponse: Data
         if isBlocked(question.name) {
+            recordRuleHit("dns")
             dnsResponse = makeNXDomain(query: parsed.payload, questionEnd: question.endOffset)
         } else {
             do {
                 let upstream = try await forwardDoH(parsed.payload)
                 if !matches(question.name, in: allowedDomains), try containsBlockedAlias(upstream) {
+                    recordRuleHit("cname")
                     dnsResponse = makeNXDomain(query: parsed.payload, questionEnd: question.endOffset)
                 } else {
                     dnsResponse = upstream
