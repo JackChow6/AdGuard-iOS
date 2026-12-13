@@ -76,6 +76,9 @@ final class PacketTunnelController: ObservableObject {
                     桥接丢包：\(number("bridgeDroppedPackets")) 包
                     HEV 发送：\(number("engineTransmittedPackets")) 包 / \(number("engineTransmittedBytes")) 字节
                     HEV 接收：\(number("engineReceivedPackets")) 包 / \(number("engineReceivedBytes")) 字节
+                    DNS 域名拦截：\(number("blockedDNSQueries")) 次
+                    CNAME 别名拦截：\(number("blockedCNAMEQueries")) 次
+                    IPv4 规则拦截：\(number("blockedIPv4Packets")) 包
                     """
                     continuation.resume(returning: text)
                 }
