@@ -34,6 +34,7 @@ final class PacketTunnelController: ObservableObject {
             let proto = NETunnelProviderProtocol()
             proto.providerBundleIdentifier = "com.example.adguardios.PacketTunnel"
             proto.serverAddress = "AdGuard Local DNS Filter"
+            proto.providerConfiguration = ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking), "experimentalNativeEngine": NSNumber(value: experimentalNativeEngine)]
             target.protocolConfiguration = proto
             target.localizedDescription = "AdGuard"
             target.isEnabled = true
@@ -53,13 +54,17 @@ final class PacketTunnelController: ObservableObject {
         guard let session = manager?.connection as? NETunnelProviderSession else {
             return "VPN 尚未连接"
         }
+        guard session.status == .connected else { return "VPN 尚未完成连接：\(statusText(session.status))" }
         return await withCheckedContinuation { continuation in
             let payload = (try? JSONSerialization.data(withJSONObject: ["command": "stats"])) ?? Data()
             do {
                 try session.sendProviderMessage(payload) { data in
-                    guard let data,
-                          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                        continuation.resume(returning: "当前模式没有可用的 HEV 统计数据")
+                    guard let data else {
+                        continuation.resume(returning: "VPN 扩展未返回统计数据，请检查扩展是否正在运行")
+                        return
+                    }
+                    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                        continuation.resume(returning: "VPN 扩展返回的统计数据格式无效")
                         return
                     }
                     if let error = object["error"] as? String {
