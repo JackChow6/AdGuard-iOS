@@ -1,15 +1,36 @@
 import Foundation
 import NetworkExtension
+import Network
+import Security
 import Darwin
 
 /// Packet tunnel with DNS-only default routing. HEV can be started experimentally,
 /// but full-device routes remain deliberately disabled until end-to-end validation.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    // Numeric endpoints avoid resolving the DoH server through our own synthetic DNS.
-    // URLSession still performs normal HTTPS certificate validation.
-    private let bootstrapDoHURLs = [URL(string: "https://1.1.1.1/dns-query")!,
-                                    URL(string: "https://1.0.0.1/dns-query")!,
-                                    URL(string: "https://[2606:4700:4700::1111]/dns-query")!]
+    // Numeric endpoints avoid recursive lookup. DoT uses a verified TLS name
+    // separate from its numeric connection address. All servers are unfiltered.
+    private enum EncryptedUpstream: Equatable {
+        case doh(URL)
+        case dot(String, String)
+
+        var label: String {
+            switch self {
+            case .doh(let url): return "DoH " + (url.host ?? url.absoluteString)
+            case .dot(let ip, let name): return "DoT " + name + " (" + ip + ")"
+            }
+        }
+    }
+    private let upstreams: [EncryptedUpstream] = [
+        .doh(URL(string: "https://1.1.1.1/dns-query")!),
+        .dot("94.140.14.140", "unfiltered.adguard-dns.com"),
+        .dot("8.8.8.8", "dns.google"),
+        .doh(URL(string: "https://1.0.0.1/dns-query")!),
+        .dot("94.140.14.141", "unfiltered.adguard-dns.com"),
+        .doh(URL(string: "https://[2606:4700:4700::1111]/dns-query")!)
+    ]
+    private var preferredUpstream: EncryptedUpstream?
+    private var dnsStartupFailure: String?
+    private var dnsFilteringRequested = false
     private lazy var dohSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
@@ -90,6 +111,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         nativeEngineEnabled = (options?["experimentalNativeEngine"] as? NSNumber ?? saved?["experimentalNativeEngine"] as? NSNumber)?.boolValue == true
         experimentalIPv4Blocking = (options?["experimentalIPv4Blocking"] as? NSNumber ?? saved?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true
         dnsFilteringEnabled = (options?["dnsFilteringEnabled"] as? NSNumber ?? saved?["dnsFilteringEnabled"] as? NSNumber)?.boolValue ?? !(experimentalIPv4Blocking && !nativeEngineEnabled)
+        dnsFilteringRequested = dnsFilteringEnabled
+        dnsStartupFailure = nil
+        preferredUpstream = nil
         if dnsFilteringEnabled { _ = dohSession }
         if !dnsFilteringEnabled {
             // No synthetic DNS or upstream preflight when DNS filtering is off.
@@ -104,8 +128,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 guard !stopped else { throw URLError(.cancelled) }
                 startVerifiedTunnel(options: options, completionHandler: completionHandler)
             } catch {
-                completionHandler(NSError(domain: "AdGuardPacketTunnel", code: 1003,
-                    userInfo: [NSLocalizedDescriptionKey: "加密 DNS 上游预检失败，未接管系统网络：\(error.localizedDescription)"]))
+                guard !stopped else { completionHandler(URLError(.cancelled)); return }
+                dnsStartupFailure = error.localizedDescription
+                if experimentalIPv4Blocking && !nativeEngineEnabled {
+                    // Keep the verified selective IP protection, but explicitly
+                    // report that DNS is OFF and never install synthetic DNS.
+                    dnsFilteringEnabled = false
+                    startVerifiedTunnel(options: options, completionHandler: completionHandler)
+                } else {
+                    completionHandler(NSError(domain: "AdGuardPacketTunnel", code: 1003,
+                        userInfo: [NSLocalizedDescriptionKey: "加密 DNS 上游预检失败，未接管系统网络：\(error.localizedDescription)"]))
+                }
             }
         }
     }
@@ -115,7 +148,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let query = Data([0x41, 0x47, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
                           7, 101, 120, 97, 109, 112, 108, 101,
                           3, 99, 111, 109, 0, 0, 1, 0, 1])
-        let response = try await forwardDoH(query)
+        let response = try await forwardDoH(query, remember: true)
         guard response[3] & 0x0f == 0, read16(response, 6) > 0 else {
             throw URLError(.dnsLookupFailed)
         }
@@ -232,6 +265,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                                    "nativeStatsAvailable": false,
                                    "ipv4OnlyMode": ipv4OnlyMode,
                                    "dnsFilteringEnabled": dnsFilteringEnabled,
+                                   "dnsFilteringRequested": dnsFilteringRequested,
+                                   "dnsStartupFailure": dnsStartupFailure ?? "",
+                                   "dnsUpstream": preferredUpstream?.label ?? "",
                                    "loadedIPv4Rules": originalNetworkIPv4.count,
                                    "loadedPortRules": originalNetworkPorts.count]
         for (key, value) in ruleStatsSnapshot() { base[key] = value }
@@ -390,6 +426,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let reply: [String: Any] = [
             "nonce": request, "protocolVersion": 3, "ipv4OnlyMode": ipv4OnlyMode,
             "nativeEngineEnabled": nativeEngineEnabled, "dnsFilteringEnabled": dnsFilteringEnabled,
+            "dnsFilteringRequested": dnsFilteringRequested,
+            "dnsStartupFailure": dnsStartupFailure ?? "",
+            "dnsUpstream": preferredUpstream?.label ?? "",
             "loadedIPv4Rules": originalNetworkIPv4.count, "loadedPortRules": originalNetworkPorts.count,
             "blockedIPv4Packets": stats["blockedIPv4Packets"] ?? 0,
             "blockedTCPPackets": stats["blockedTCPPackets"] ?? 0,
@@ -539,39 +578,38 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return false
     }
 
-    private func forwardDoH(_ query: Data) async throws -> Data {
-        // Both DNS-only and full routing install synthetic DNS. Neither may
-        // depend on a hostname lookup to bootstrap the encrypted upstream.
-        let endpoints = bootstrapDoHURLs
-        var lastError: Error = URLError(.cannotConnectToHost)
+    private func forwardDoH(_ query: Data, remember: Bool = false) async throws -> Data {
+        let endpoints: [EncryptedUpstream]
+        if let preferredUpstream {
+            endpoints = [preferredUpstream] + upstreams.filter { $0 != preferredUpstream }
+        } else { endpoints = upstreams }
+        var failures: [String] = []
         for endpoint in endpoints {
             guard !stopped else { throw URLError(.cancelled) }
             do {
-                let response = try await performDoH(query, endpoint: endpoint)
-                // A transport success with SERVFAIL or REFUSED is not a usable DNS answer.
-                let rcode = response[3] & 0x0f
+                let data: Data
+                switch endpoint {
+                case .doh(let url): data = try await performDoH(query, endpoint: url)
+                case .dot(let ip, let name): data = try await Self.performDoT(query, ip: ip, name: name)
+                }
+                try validateDNSResponse(data, query: query)
+                let rcode = data[3] & 0x0f
                 guard rcode != 2, rcode != 5 else { throw URLError(.dnsLookupFailed) }
-                return response
+                if remember {
+                    guard rcode == 0, read16(data, 6) > 0 else { throw URLError(.dnsLookupFailed) }
+                    preferredUpstream = endpoint
+                }
+                return data
             } catch {
-                lastError = error
+                failures.append(endpoint.label + ": " + error.localizedDescription)
             }
         }
-        throw lastError
+        throw NSError(domain: "AdGuardEncryptedDNS", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: failures.joined(separator: "；")])
     }
 
-    private func performDoH(_ query: Data, endpoint: URL) async throws -> Data {
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 4
-        request.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/dns-message", forHTTPHeaderField: "Accept")
-        request.httpBody = query
-        let (data, response) = try await dohSession.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              http.url == endpoint,
-              http.mimeType?.lowercased() == "application/dns-message", data.count >= 12,
-              query.count >= 12,
+    private func validateDNSResponse(_ data: Data, query: Data) throws {
+        guard data.count >= 12, query.count >= 12,
               data[0] == query[0], data[1] == query[1],
               data[2] & 0x80 != 0,
               let requestQuestion = parseDNSQuestion(query),
@@ -581,7 +619,87 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 data.subdata(in: (responseQuestion.endOffset - 4)..<responseQuestion.endOffset) else {
             throw URLError(.badServerResponse)
         }
+    }
+
+    private func performDoH(_ query: Data, endpoint: URL) async throws -> Data {
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 3
+        request.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/dns-message", forHTTPHeaderField: "Accept")
+        request.httpBody = query
+        let (data, response) = try await dohSession.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode), http.url == endpoint,
+              http.mimeType?.lowercased() == "application/dns-message" else {
+            throw URLError(.badServerResponse)
+        }
         return data
+    }
+
+    private static func performDoT(_ query: Data, ip: String, name: String) async throws -> Data {
+        guard query.count >= 12, query.count <= 65535 else { throw URLError(.badURL) }
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+            let queue = DispatchQueue(label: "adguard.dot")
+            let tls = NWProtocolTLS.Options()
+            let options = tls.securityProtocolOptions
+            sec_protocol_options_set_tls_server_name(options, name)
+            sec_protocol_options_set_min_tls_protocol_version(options, .TLSv12)
+            sec_protocol_options_set_verify_block(options, { _, trust, complete in
+                let certificateTrust = sec_trust_copy_ref(trust).takeRetainedValue()
+                let policy = SecPolicyCreateSSL(true, name as CFString)
+                guard SecTrustSetPolicies(certificateTrust, policy) == errSecSuccess else {
+                    complete(false)
+                    return
+                }
+                complete(SecTrustEvaluateWithError(certificateTrust, nil))
+            }, queue)
+            let connection = NWConnection(host: NWEndpoint.Host(ip), port: 853,
+                                          using: NWParameters(tls: tls, tcp: NWProtocolTCP.Options()))
+            var completed = false
+            var sent = false
+            func finish(_ result: Result<Data, Error>) {
+                guard !completed else { return }
+                completed = true
+                connection.stateUpdateHandler = nil
+                connection.cancel()
+                continuation.resume(with: result)
+            }
+            var frame = Data([UInt8(query.count >> 8), UInt8(query.count & 255)])
+            frame.append(query)
+            connection.stateUpdateHandler = { state in
+                guard !completed else { return }
+                switch state {
+                case .ready:
+                    guard !sent else { return }
+                    sent = true
+                    connection.send(content: frame, completion: .contentProcessed { error in
+                        if let error { finish(.failure(error)); return }
+                        guard !completed else { return }
+                        connection.receive(minimumIncompleteLength: 2, maximumLength: 2) { header, _, _, error in
+                            if let error { finish(.failure(error)); return }
+                            guard !completed, let header, header.count == 2 else {
+                                finish(.failure(URLError(.badServerResponse))); return
+                            }
+                            let length = Int(header[header.startIndex]) * 256 + Int(header[header.startIndex + 1])
+                            guard length >= 12 else { finish(.failure(URLError(.badServerResponse))); return }
+                            connection.receive(minimumIncompleteLength: length, maximumLength: length) { body, _, _, error in
+                                if let error { finish(.failure(error)); return }
+                                guard let body, body.count == length else {
+                                    finish(.failure(URLError(.badServerResponse))); return
+                                }
+                                finish(.success(Data(body)))
+                            }
+                        }
+                    })
+                case .failed(let error): finish(.failure(error))
+                case .cancelled: finish(.failure(URLError(.cancelled)))
+                default: break
+                }
+            }
+            queue.asyncAfter(deadline: .now() + 3) { finish(.failure(URLError(.timedOut))) }
+            connection.start(queue: queue)
+        }
     }
 
     private struct ParsedUDP {
