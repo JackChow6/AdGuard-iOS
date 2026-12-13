@@ -65,8 +65,14 @@ final class TunnelPacketBridge {
     func forward(_ packets: [Data], protocols: [NSNumber]) {
         queue.async {
             guard self.running else { return }
+            if packets.count != protocols.count {
+                self.droppedPackets &+= UInt64(max(packets.count, protocols.count) - min(packets.count, protocols.count))
+            }
             for (packet, proto) in zip(packets, protocols) {
-                guard let frame = TunnelPacketFrame.encode(packet: packet, family: proto.int32Value) else { continue }
+                guard let frame = TunnelPacketFrame.encode(packet: packet, family: proto.int32Value) else {
+                    self.droppedPackets &+= 1
+                    continue
+                }
                 if self.pending.isEmpty && self.send(frame) {
                     continue
                 }
@@ -134,10 +140,16 @@ final class TunnelPacketBridge {
             }
             if count < 0 {
                 if errno == EINTR { continue }
+                if errno != EAGAIN && errno != EWOULDBLOCK {
+                    NSLog("Packet bridge receive failed: %d", errno)
+                }
                 break
             }
             guard count > 0 else { break }
-            guard let frame = TunnelPacketFrame.decode(Data(buffer.prefix(count))) else { continue }
+            guard let frame = TunnelPacketFrame.decode(Data(buffer.prefix(count))) else {
+                droppedPackets &+= 1
+                continue
+            }
             packets.append(frame.packet)
             protocols.append(NSNumber(value: frame.family))
         }
