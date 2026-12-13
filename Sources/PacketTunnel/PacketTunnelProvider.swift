@@ -147,44 +147,66 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func handleAppMessage(_ messageData: Data,
                                    completionHandler: ((Data?) -> Void)? = nil) {
         guard let reply = completionHandler else { return }
-        guard let message = try? JSONSerialization.jsonObject(with: messageData) as? [String: String],
-              message["command"] == "stats" else {
-            reply(try? JSONSerialization.data(withJSONObject: ["error": "statistics unavailable"]))
+        guard let message = try? JSONSerialization.jsonObject(with: messageData) as? [String: String] else {
+            reply(Data("{\"error\":\"invalid request\"}".utf8))
             return
         }
-        guard let controller = engineController else {
-            var result: [String: Any] = ["engineRunning": false, "nativeEngineEnabled": nativeEngineEnabled]
-            for (key, value) in ruleStatsSnapshot() { result[key] = value }
-            reply(try? JSONSerialization.data(withJSONObject: result))
+        if message["command"] == "ping" {
+            // Independent of the HEV lifecycle and bridge queues.
+            reply(Data("{\"alive\":true,\"protocolVersion\":2}".utf8))
             return
+        }
+        guard message["command"] == "stats" else {
+            reply(Data("{\"error\":\"unknown command\"}".utf8))
+            return
+        }
+        var base: [String: Any] = ["nativeEngineEnabled": nativeEngineEnabled,
+                                   "protocolVersion": 2,
+                                   "nativeStatsAvailable": false]
+        for (key, value) in ruleStatsSnapshot() { base[key] = value }
+        guard let controller = engineController else {
+            base["engineRunning"] = false
+            reply(try? JSONSerialization.data(withJSONObject: base))
+            return
+        }
+
+        // Always return base counters if a forwarding queue is overloaded.
+        // Avoid invoking the native C statistics API from this diagnostic path.
+        let baseline = base
+        let lock = NSLock()
+        var replied = false
+        func finish(_ value: [String: Any]) {
+            lock.lock()
+            guard !replied else { lock.unlock(); return }
+            replied = true
+            lock.unlock()
+            reply((try? JSONSerialization.data(withJSONObject: value))
+                  ?? Data("{\"error\":\"statistics serialization failed\"}".utf8))
+        }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 2) {
+            var partial = baseline
+            partial["statisticsPartial"] = true
+            finish(partial)
         }
         controller.bridgeStats { bridge in
-            controller.trafficStats { engine in
-                controller.portPolicyStats { ports in
-                    var result: [String: Any] = ["engineRunning": engine != nil]
-                    for (key, value) in self.ruleStatsSnapshot() { result[key] = value }
-                    result["blockedTCPPorts"] = ports.blockedTCP
-                    result["blockedUDPPorts"] = ports.blockedUDP
-                    if let bridge {
-                        result["packetsToEngine"] = bridge.toEnginePackets
-                        result["bytesToEngine"] = bridge.toEngineBytes
-                        result["packetsFromEngine"] = bridge.fromEnginePackets
-                        result["bytesFromEngine"] = bridge.fromEngineBytes
-                        result["bridgeDroppedPackets"] = bridge.droppedPackets
-                        result["invalidOutboundFrames"] = bridge.invalidOutboundFrames
-                        result["invalidInboundFrames"] = bridge.invalidInboundFrames
-                        result["socketSendErrors"] = bridge.socketSendErrors
-                        result["socketReceiveErrors"] = bridge.socketReceiveErrors
-                        result["packetFlowWriteErrors"] = bridge.packetFlowWriteErrors
-                    }
-                    if let engine {
-                        result["engineTransmittedPackets"] = engine.transmittedPackets
-                        result["engineTransmittedBytes"] = engine.transmittedBytes
-                        result["engineReceivedPackets"] = engine.receivedPackets
-                        result["engineReceivedBytes"] = engine.receivedBytes
-                    }
-                    reply(try? JSONSerialization.data(withJSONObject: result))
+            controller.portPolicyStats { ports in
+                var result = baseline
+                result["engineRunning"] = bridge != nil
+                result["blockedTCPPorts"] = ports.blockedTCP
+                result["blockedUDPPorts"] = ports.blockedUDP
+                if let bridge {
+                    result["packetsToEngine"] = bridge.toEnginePackets
+                    result["bytesToEngine"] = bridge.toEngineBytes
+                    result["packetsFromEngine"] = bridge.fromEnginePackets
+                    result["bytesFromEngine"] = bridge.fromEngineBytes
+                    result["bridgeDroppedPackets"] = bridge.droppedPackets
+                    result["invalidOutboundFrames"] = bridge.invalidOutboundFrames
+                    result["invalidInboundFrames"] = bridge.invalidInboundFrames
+                    result["socketSendErrors"] = bridge.socketSendErrors
+                    result["socketReceiveErrors"] = bridge.socketReceiveErrors
+                    result["packetFlowWriteErrors"] = bridge.packetFlowWriteErrors
                 }
+                finish(result)
             }
         }
     }
