@@ -117,6 +117,9 @@ final class PacketTunnelController: ObservableObject {
                     }
                     let text = """
                     扩展通信：正常
+                    拦截模式：\(object["ipv4OnlyMode"] as? Bool == true ? "仅 IPv4（DNS 不接管）" : "DNS 或全局模式")
+                    已加载 IPv4 规则：\(number("loadedIPv4Rules")) 条
+                    已加载端口规则：\(number("loadedPortRules")) 条（仅全局模式执行）
                     统计状态：\(object["statisticsPartial"] as? Bool == true ? "部分数据（转发队列超时）" : "已返回")
                     HEV 桥接运行：\((object["engineRunning"] as? Bool).map { $0 ? "是" : "否" } ?? "未知")
                     HEV 原生统计：\(object["nativeStatsAvailable"] as? Bool == false ? "诊断版暂时停用" : "见下方")
