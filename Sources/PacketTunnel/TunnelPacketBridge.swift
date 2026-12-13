@@ -12,12 +12,17 @@ final class TunnelPacketBridge {
     private var writerSuspended = true
     private var running = false
     private var pending = BoundedPacketQueue(maxPackets: 512, maxBytes: 2 * 1024 * 1024)
-    struct Stats { let toEnginePackets: UInt64; let toEngineBytes: UInt64; let fromEnginePackets: UInt64; let fromEngineBytes: UInt64; let droppedPackets: UInt64 }
+    struct Stats { let toEnginePackets: UInt64; let toEngineBytes: UInt64; let fromEnginePackets: UInt64; let fromEngineBytes: UInt64; let droppedPackets: UInt64; let invalidOutboundFrames: UInt64; let invalidInboundFrames: UInt64; let socketSendErrors: UInt64; let socketReceiveErrors: UInt64; let packetFlowWriteErrors: UInt64 }
     private var toEnginePackets: UInt64 = 0
     private var toEngineBytes: UInt64 = 0
     private var fromEnginePackets: UInt64 = 0
     private var fromEngineBytes: UInt64 = 0
     private var droppedPackets: UInt64 = 0
+    private var invalidOutboundFrames: UInt64 = 0
+    private var invalidInboundFrames: UInt64 = 0
+    private var socketSendErrors: UInt64 = 0
+    private var socketReceiveErrors: UInt64 = 0
+    private var packetFlowWriteErrors: UInt64 = 0
 
     init(flow: NEPacketTunnelFlow, pair: TunnelSocketPair) {
         self.flow = flow
@@ -42,7 +47,7 @@ final class TunnelPacketBridge {
     }
 
     func stats(completion: @escaping (Stats) -> Void) {
-        queue.async { completion(Stats(toEnginePackets: self.toEnginePackets, toEngineBytes: self.toEngineBytes, fromEnginePackets: self.fromEnginePackets, fromEngineBytes: self.fromEngineBytes, droppedPackets: self.droppedPackets)) }
+        queue.async { completion(Stats(toEnginePackets: self.toEnginePackets, toEngineBytes: self.toEngineBytes, fromEnginePackets: self.fromEnginePackets, fromEngineBytes: self.fromEngineBytes, droppedPackets: self.droppedPackets, invalidOutboundFrames: self.invalidOutboundFrames, invalidInboundFrames: self.invalidInboundFrames, socketSendErrors: self.socketSendErrors, socketReceiveErrors: self.socketReceiveErrors, packetFlowWriteErrors: self.packetFlowWriteErrors)) }
     }
 
     func stop(completion: @escaping () -> Void) {
@@ -70,6 +75,7 @@ final class TunnelPacketBridge {
             }
             for (packet, proto) in zip(packets, protocols) {
                 guard let frame = TunnelPacketFrame.encode(packet: packet, family: proto.int32Value) else {
+                    self.invalidOutboundFrames &+= 1
                     self.droppedPackets &+= 1
                     continue
                 }
@@ -93,6 +99,7 @@ final class TunnelPacketBridge {
         if sent == frame.count { toEnginePackets &+= 1; toEngineBytes &+= UInt64(frame.count - 4); return true }
         if sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) { return false }
         if sent < 0 && errno == EINTR { return false }
+        socketSendErrors &+= 1
         NSLog("Packet bridge send failed: %d", errno)
         return false
     }
@@ -111,6 +118,7 @@ final class TunnelPacketBridge {
             }
             if sent < 0 && errno == EINTR { continue }
             if sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) { return }
+            socketSendErrors &+= 1
             NSLog("Packet bridge queued send failed: %d", errno)
             droppedPackets &+= 1
             _ = pending.dequeue()
@@ -141,12 +149,14 @@ final class TunnelPacketBridge {
             if count < 0 {
                 if errno == EINTR { continue }
                 if errno != EAGAIN && errno != EWOULDBLOCK {
+                    socketReceiveErrors &+= 1
                     NSLog("Packet bridge receive failed: %d", errno)
                 }
                 break
             }
             guard count > 0 else { break }
             guard let frame = TunnelPacketFrame.decode(Data(buffer.prefix(count))) else {
+                invalidInboundFrames &+= 1
                 droppedPackets &+= 1
                 continue
             }
@@ -159,6 +169,7 @@ final class TunnelPacketBridge {
                 fromEnginePackets &+= UInt64(packets.count)
                 fromEngineBytes &+= UInt64(packets.reduce(0) { $0 + $1.count })
             } else {
+                packetFlowWriteErrors &+= UInt64(packets.count)
                 droppedPackets &+= UInt64(packets.count)
             }
         }
