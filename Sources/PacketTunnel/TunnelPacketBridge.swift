@@ -11,10 +11,7 @@ final class TunnelPacketBridge {
     private var writer: DispatchSourceWrite?
     private var writerSuspended = true
     private var running = false
-    private var pendingFrames: [Data] = []
-    private var pendingBytes = 0
-    private let maxPendingPackets = 512
-    private let maxPendingBytes = 2 * 1024 * 1024
+    private var pending = BoundedPacketQueue(maxPackets: 512, maxBytes: 2 * 1024 * 1024)
     struct Stats { let toEnginePackets: UInt64; let toEngineBytes: UInt64; let fromEnginePackets: UInt64; let fromEngineBytes: UInt64; let droppedPackets: UInt64 }
     private var toEnginePackets: UInt64 = 0
     private var toEngineBytes: UInt64 = 0
@@ -51,8 +48,7 @@ final class TunnelPacketBridge {
     func stop(completion: @escaping () -> Void) {
         queue.async {
             self.running = false
-            self.pendingFrames.removeAll(keepingCapacity: false)
-            self.pendingBytes = 0
+            self.pending.removeAll()
             self.reader?.cancel()
             self.reader = nil
             if let writer = self.writer {
@@ -71,17 +67,14 @@ final class TunnelPacketBridge {
             guard self.running else { return }
             for (packet, proto) in zip(packets, protocols) {
                 guard let frame = TunnelPacketFrame.encode(packet: packet, family: proto.int32Value) else { continue }
-                if self.pendingFrames.isEmpty && self.send(frame) {
+                if self.pending.isEmpty && self.send(frame) {
                     continue
                 }
-                guard self.pendingFrames.count < self.maxPendingPackets,
-                      self.pendingBytes + frame.count <= self.maxPendingBytes else {
+                guard self.pending.enqueue(frame) else {
                     self.droppedPackets &+= 1
                     NSLog("Packet bridge queue full; dropping packet (%d bytes)", frame.count)
                     continue
                 }
-                self.pendingFrames.append(frame)
-                self.pendingBytes += frame.count
                 self.setWriterActive(true)
             }
         }
@@ -100,13 +93,12 @@ final class TunnelPacketBridge {
 
     private func flushPending() {
         guard running else { return }
-        while let frame = pendingFrames.first {
+        while let frame = pending.frames.first {
             let sent = frame.withUnsafeBytes { bytes in
                 Darwin.send(pair.bridgeFD, bytes.baseAddress, bytes.count, 0)
             }
             if sent == frame.count {
-                pendingFrames.removeFirst()
-                pendingBytes -= frame.count
+                _ = pending.dequeue()
                 toEnginePackets &+= 1
                 toEngineBytes &+= UInt64(max(0, frame.count - 4))
                 continue
@@ -115,8 +107,7 @@ final class TunnelPacketBridge {
             if sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) { return }
             NSLog("Packet bridge queued send failed: %d", errno)
             droppedPackets &+= 1
-            pendingFrames.removeFirst()
-            pendingBytes -= frame.count
+            _ = pending.dequeue()
         }
         setWriterActive(false)
     }
