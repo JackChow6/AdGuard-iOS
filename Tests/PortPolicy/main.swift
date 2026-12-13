@@ -31,6 +31,48 @@ check(denialStats.blockedTCP == 170, "TCP denial counter mismatch")
 check(denialStats.blockedUDP == 170, "UDP denial counter mismatch")
 print("PASS: all 65535 TCP and UDP ports; 170 original blocked ports; UDP control and framing")
 
+// Exercise the ingress matcher independently of SOCKS5 for every port.
+func transportPacket(port: UInt16, tcp: Bool, ipv6: Bool, extensionHeader: Bool = false) -> Data {
+    let header = ipv6 ? 40 : 20
+    let ext = extensionHeader && ipv6 ? 8 : 0
+    let transport = tcp ? 20 : 8
+    let proto: UInt8 = tcp ? 6 : 17
+    var packet = Data(repeating: 0, count: header + ext + transport)
+    packet[0] = ipv6 ? 0x60 : 0x45
+    if ipv6 {
+        packet[5] = UInt8(ext + transport)
+        packet[6] = ext == 0 ? proto : 60
+        if ext != 0 { packet[40] = proto }
+    } else {
+        packet[3] = UInt8(packet.count)
+        packet[9] = proto
+    }
+    let offset = header + ext
+    packet[offset + 2] = UInt8(port >> 8)
+    packet[offset + 3] = UInt8(port & 255)
+    if tcp { packet[offset + 12] = 0x50 }
+    else { packet[offset + 5] = 8 }
+    return packet
+}
+for value in 1...65535 {
+    let port = UInt16(value)
+    for ipv6 in [false, true] {
+        for tcp in [false, true] {
+            let packet = transportPacket(port: port, tcp: tcp, ipv6: ipv6)
+            let expected: OriginalPortPolicy.PacketMatch? = policy.blockedPorts.contains(port) ? (tcp ? .tcp : .udp) : nil
+            check(OriginalPortPolicy.packetMatch(packet, family: ipv6 ? AF_INET6 : AF_INET, ports: policy.blockedPorts) == expected, "IP ingress port mismatch")
+        }
+    }
+}
+let samplePort = policy.blockedPorts.sorted().first!
+let extensionPacket = transportPacket(port: samplePort, tcp: false, ipv6: true, extensionHeader: true)
+check(OriginalPortPolicy.packetMatch(extensionPacket, family: AF_INET6, ports: policy.blockedPorts) == .udp, "IPv6 destination options not parsed")
+var fragment = transportPacket(port: samplePort, tcp: false, ipv6: false)
+fragment[7] = 1
+check(OriginalPortPolicy.packetMatch(fragment, family: AF_INET, ports: policy.blockedPorts) == nil, "Noninitial fragment misread as UDP")
+check(OriginalPortPolicy.packetMatch(Data(extensionPacket.dropLast()), family: AF_INET6, ports: policy.blockedPorts) == nil, "Truncated IPv6 accepted")
+print("PASS: all TCP/UDP destination ports on IPv4/IPv6, extension header and malformed packet cases")
+
 let addresses = Set(rules.split(whereSeparator: \.isNewline).compactMap { raw -> String? in
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard line.hasPrefix("*:"), line.hasSuffix("$network") else { return nil }
