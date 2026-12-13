@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import NetworkExtension
+import Network
 
 @MainActor
 final class PacketTunnelController: ObservableObject {
@@ -199,6 +200,76 @@ final class PacketTunnelController: ObservableObject {
             } catch {
                 finish("读取统计失败：\(error.localizedDescription)")
             }
+        }
+    }
+
+    // An explicit local probe, independent of NETunnelProviderSession messaging.
+    func probePacketFlow() async -> String {
+        guard manager?.connection.status == .connected else { return "请先连接 VPN" }
+        return await Self.runLocalProbe()
+    }
+
+    nonisolated private static func runLocalProbe() async -> String {
+        await withCheckedContinuation { continuation in
+            let token = "AG3:" + UUID().uuidString
+            let queue = DispatchQueue(label: "adguard.local.probe")
+            let connection = NWConnection(host: "198.18.0.2", port: 53535, using: .udp)
+            var finished = false
+            var sent = false
+            // All callbacks and the timeout execute on this serial queue.
+            func finish(_ text: String) {
+                guard !finished else { return }
+                finished = true
+                connection.stateUpdateHandler = nil
+                connection.cancel()
+                continuation.resume(returning: text)
+            }
+            connection.stateUpdateHandler = { state in
+                guard !finished else { return }
+                switch state {
+                case .ready:
+                    guard !sent else { return }
+                    sent = true
+                    connection.send(content: Data(token.utf8), completion: .contentProcessed { error in
+                        if let error {
+                            finish("本地探测发送失败：\(error.localizedDescription)")
+                            return
+                        }
+                        guard !finished else { return }
+                        connection.receiveMessage { data, _, _, error in
+                            guard let data, error == nil,
+                                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                                  object["nonce"] as? String == token,
+                                  object["protocolVersion"] as? Int == 3 else {
+                                finish("本地探测未收到有效扩展应答；不能确认拦截运行。")
+                                return
+                            }
+                            func number(_ key: String) -> String {
+                                (object[key] as? NSNumber)?.stringValue ?? "不可用"
+                            }
+                            finish("""
+                            本地 PacketFlow 往返：成功（已收到匹配随机令牌）
+                            模式：\(object["ipv4OnlyMode"] as? Bool == true ? "独立 IPv4" : "DNS 或全局模式")
+                            已加载 IPv4：\(number("loadedIPv4Rules")) 条
+                            已加载端口：\(number("loadedPortRules")) 条
+                            IPv4 拦截：\(number("blockedIPv4Packets")) 包
+                            TCP 端口拦截：\(number("blockedTCPPackets")) 包
+                            UDP 端口拦截：\(number("blockedUDPPackets")) 包
+                            DNS 拦截：\(number("blockedDNSQueries")) 次
+                            """)
+                        }
+                    })
+                case .failed(let error):
+                    finish("本地探测连接失败：\(error.localizedDescription)")
+                case .cancelled:
+                    finish("本地探测已取消")
+                default: break
+                }
+            }
+            queue.asyncAfter(deadline: .now() + 5) {
+                finish("本地 PacketFlow 探测超时；尚不能确认扩展收发数据。")
+            }
+            connection.start(queue: queue)
         }
     }
 
