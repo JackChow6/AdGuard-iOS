@@ -79,6 +79,11 @@ final class PacketTunnelController: ObservableObject {
                     进入引擎：\(number("packetsToEngine")) 包 / \(number("bytesToEngine")) 字节
                     离开引擎：\(number("packetsFromEngine")) 包 / \(number("bytesFromEngine")) 字节
                     桥接丢包：\(number("bridgeDroppedPackets")) 包
+                    出站格式错误：\(object["invalidOutboundFrames"] == nil ? "不可用" : String(number("invalidOutboundFrames")))
+                    入站格式错误：\(object["invalidInboundFrames"] == nil ? "不可用" : String(number("invalidInboundFrames")))
+                    Socket 发送错误：\(object["socketSendErrors"] == nil ? "不可用" : String(number("socketSendErrors")))
+                    Socket 接收错误：\(object["socketReceiveErrors"] == nil ? "不可用" : String(number("socketReceiveErrors")))
+                    虚拟网卡写入失败包：\(object["packetFlowWriteErrors"] == nil ? "不可用" : String(number("packetFlowWriteErrors")))
                     HEV 发送：\(number("engineTransmittedPackets")) 包 / \(number("engineTransmittedBytes")) 字节
                     HEV 接收：\(number("engineReceivedPackets")) 包 / \(number("engineReceivedBytes")) 字节
                     DNS 域名拦截：\(number("blockedDNSQueries")) 次
