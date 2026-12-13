@@ -77,7 +77,7 @@ final class PacketTunnelController: ObservableObject {
         }
     }
 
-    func configureAndStart(experimentalIPv4Blocking: Bool = false, experimentalNativeEngine: Bool = false) async {
+    func configureAndStart(experimentalIPv4Blocking: Bool = false, experimentalNativeEngine: Bool = false, dnsFilteringEnabled: Bool = false) async {
         isBusy = true
         defer { isBusy = false }
         do {
@@ -90,7 +90,7 @@ final class PacketTunnelController: ObservableObject {
             let proto = NETunnelProviderProtocol()
             proto.providerBundleIdentifier = identifier
             proto.serverAddress = "AdGuard Local DNS Filter"
-            proto.providerConfiguration = ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking), "experimentalNativeEngine": NSNumber(value: experimentalNativeEngine)]
+            proto.providerConfiguration = ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking), "experimentalNativeEngine": NSNumber(value: experimentalNativeEngine), "dnsFilteringEnabled": NSNumber(value: dnsFilteringEnabled)]
             target.protocolConfiguration = proto
             target.localizedDescription = "AdGuard"
             target.isEnabled = true
@@ -98,7 +98,7 @@ final class PacketTunnelController: ObservableObject {
             try await target.loadFromPreferences()
             manager = target
             observeStatus()
-            try target.connection.startVPNTunnel(options: ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking), "experimentalNativeEngine": NSNumber(value: experimentalNativeEngine)])
+            try target.connection.startVPNTunnel(options: ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking), "experimentalNativeEngine": NSNumber(value: experimentalNativeEngine), "dnsFilteringEnabled": NSNumber(value: dnsFilteringEnabled)])
             status = "正在请求启动 Packet Tunnel…"
             syncStatus()
         } catch {
@@ -114,7 +114,8 @@ final class PacketTunnelController: ObservableObject {
         guard session.status == .connected else { return "VPN 尚未完成连接：\(statusText(session.status))" }
         let config = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
         let selective = (config?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true &&
-            (config?["experimentalNativeEngine"] as? NSNumber)?.boolValue != true
+            (config?["experimentalNativeEngine"] as? NSNumber)?.boolValue != true &&
+            (config?["dnsFilteringEnabled"] as? NSNumber)?.boolValue != true
         if selective {
             // The local data-plane probe is the verified statistics path on
             // devices where provider messages return nil. Do not require IPC.
@@ -265,13 +266,18 @@ final class PacketTunnelController: ObservableObject {
                             }
                             finish("""
                             本地 PacketFlow 往返：成功（已收到匹配随机令牌）
-                            模式：\(object["ipv4OnlyMode"] as? Bool == true ? "独立 IPv4" : "DNS 或全局模式")
+                            模式：\(object["nativeEngineEnabled"] as? Bool == true ? "全局 TCP/UDP" : "选择性路由")
+                            DNS 拦截：\(object["dnsFilteringEnabled"] as? Bool == true ? "开启" : "关闭")
                             已加载 IPv4：\(number("loadedIPv4Rules")) 条
                             已加载端口：\(number("loadedPortRules")) 条
                             IPv4 拦截：\(number("blockedIPv4Packets")) 包
                             TCP 端口拦截：\(number("blockedTCPPackets")) 包
                             UDP 端口拦截：\(number("blockedUDPPackets")) 包
                             DNS 拦截：\(number("blockedDNSQueries")) 次
+                            DNS 收到请求：\(number("dnsReceivedQueries")) 次
+                            DNS 上游成功：\(number("dohSuccessfulQueries")) 次
+                            DNS 上游失败：\(number("dohFailedQueries")) 次
+                            DNS 应答写回：\(number("dnsWrittenReplies")) 次
                             """)
                         }
                     })
