@@ -150,6 +150,12 @@ final class TunnelEngineController {
     private var preparedConfig: String?
 
 
+    func portPolicyStats(completion: @escaping (OriginalPortPolicy.Stats) -> Void) {
+        queue.async {
+            completion(self.listener.policyStats())
+        }
+    }
+
     func bridgeStats(completion: @escaping (TunnelPacketBridge.Stats?) -> Void) {
         queue.async {
             guard let bridge = self.bridge, self.engineStarted else { completion(nil); return }
