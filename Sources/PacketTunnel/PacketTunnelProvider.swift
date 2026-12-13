@@ -49,8 +49,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
 
-        nativeEngineEnabled = (options?["experimentalNativeEngine"] as? NSNumber)?.boolValue == true
-        experimentalIPv4Blocking = (options?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true
+        let saved = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
+        nativeEngineEnabled = (options?["experimentalNativeEngine"] as? NSNumber ?? saved?["experimentalNativeEngine"] as? NSNumber)?.boolValue == true
+        experimentalIPv4Blocking = (options?["experimentalIPv4Blocking"] as? NSNumber ?? saved?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true
         if nativeEngineEnabled {
             let controller = TunnelEngineController(ruleText: originalRuleText)
             engineController = controller
@@ -119,7 +120,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         setTunnelNetworkSettings(settings) { [weak self] error in
             guard let self else { completionHandler(error); return }
             if let error {
-                completionHandler(error)
+                if let controller = self.engineController {
+                    controller.stopEngine {
+                        self.engineController = nil
+                        completionHandler(error)
+                    }
+                } else { completionHandler(error) }
                 return
             }
             completionHandler(nil)
@@ -132,9 +138,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                                    completionHandler: ((Data?) -> Void)? = nil) {
         guard let reply = completionHandler else { return }
         guard let message = try? JSONSerialization.jsonObject(with: messageData) as? [String: String],
-              message["command"] == "stats",
-              let controller = engineController else {
+              message["command"] == "stats" else {
             reply(try? JSONSerialization.data(withJSONObject: ["error": "statistics unavailable"]))
+            return
+        }
+        guard let controller = engineController else {
+            var result: [String: Any] = ["engineRunning": false, "nativeEngineEnabled": nativeEngineEnabled]
+            for (key, value) in ruleStatsSnapshot() { result[key] = value }
+            reply(try? JSONSerialization.data(withJSONObject: result))
             return
         }
         controller.bridgeStats { bridge in
