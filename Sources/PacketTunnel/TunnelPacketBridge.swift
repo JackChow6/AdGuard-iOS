@@ -15,6 +15,12 @@ final class TunnelPacketBridge {
     private var pendingBytes = 0
     private let maxPendingPackets = 512
     private let maxPendingBytes = 2 * 1024 * 1024
+    struct Stats { let toEnginePackets: UInt64; let toEngineBytes: UInt64; let fromEnginePackets: UInt64; let fromEngineBytes: UInt64; let droppedPackets: UInt64 }
+    private var toEnginePackets: UInt64 = 0
+    private var toEngineBytes: UInt64 = 0
+    private var fromEnginePackets: UInt64 = 0
+    private var fromEngineBytes: UInt64 = 0
+    private var droppedPackets: UInt64 = 0
 
     init(flow: NEPacketTunnelFlow, pair: TunnelSocketPair) {
         self.flow = flow
@@ -36,6 +42,10 @@ final class TunnelPacketBridge {
             writeSource.suspend()
             self.writerSuspended = true
         }
+    }
+
+    func stats(completion: @escaping (Stats) -> Void) {
+        queue.async { completion(Stats(toEnginePackets: self.toEnginePackets, toEngineBytes: self.toEngineBytes, fromEnginePackets: self.fromEnginePackets, fromEngineBytes: self.fromEngineBytes, droppedPackets: self.droppedPackets)) }
     }
 
     func stop(completion: @escaping () -> Void) {
@@ -66,6 +76,7 @@ final class TunnelPacketBridge {
                 }
                 guard self.pendingFrames.count < self.maxPendingPackets,
                       self.pendingBytes + frame.count <= self.maxPendingBytes else {
+                    self.droppedPackets &+= 1
                     NSLog("Packet bridge queue full; dropping packet (%d bytes)", frame.count)
                     continue
                 }
@@ -80,7 +91,7 @@ final class TunnelPacketBridge {
         let sent = frame.withUnsafeBytes { bytes in
             Darwin.send(pair.bridgeFD, bytes.baseAddress, bytes.count, 0)
         }
-        if sent == frame.count { return true }
+        if sent == frame.count { toEnginePackets &+= 1; toEngineBytes &+= UInt64(frame.count - 4); return true }
         if sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) { return false }
         if sent < 0 && errno == EINTR { return false }
         NSLog("Packet bridge send failed: %d", errno)
@@ -96,11 +107,14 @@ final class TunnelPacketBridge {
             if sent == frame.count {
                 pendingFrames.removeFirst()
                 pendingBytes -= frame.count
+                toEnginePackets &+= 1
+                toEngineBytes &+= UInt64(max(0, frame.count - 4))
                 continue
             }
             if sent < 0 && errno == EINTR { continue }
             if sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) { return }
             NSLog("Packet bridge queued send failed: %d", errno)
+            droppedPackets &+= 1
             pendingFrames.removeFirst()
             pendingBytes -= frame.count
         }
@@ -137,7 +151,13 @@ final class TunnelPacketBridge {
             protocols.append(NSNumber(value: frame.family))
         }
         if !packets.isEmpty {
-            _ = flow.writePackets(packets, withProtocols: protocols)
+            let written = flow.writePackets(packets, withProtocols: protocols)
+            if written {
+                fromEnginePackets &+= UInt64(packets.count)
+                fromEngineBytes &+= UInt64(packets.reduce(0) { $0 + $1.count })
+            } else {
+                droppedPackets &+= UInt64(packets.count)
+            }
         }
     }
 }
