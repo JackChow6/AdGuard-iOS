@@ -159,6 +159,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 NEIPv4Route(destinationAddress: $0, subnetMask: "255.255.255.255")
             }
         }
+        // Local-only diagnostic endpoint; no DNS changes in selective IPv4 mode.
+        if ipv4OnlyMode {
+            ipv4.includedRoutes = (ipv4.includedRoutes ?? []) + [NEIPv4Route(destinationAddress: "198.18.0.2", subnetMask: "255.255.255.255")]
+        }
         settings.ipv4Settings = ipv4
 
         if !ipv4OnlyMode {
@@ -336,7 +340,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             forwardedPackets.reserveCapacity(packets.count)
             forwardedProtocols.reserveCapacity(protocols.count)
             for (packet, proto) in zip(packets, protocols) {
-                if !self.ipv4OnlyMode && self.isSyntheticDNS(packet: packet, protocolNumber: proto.int32Value) {
+                if self.handleLocalProbe(packet, family: proto.int32Value) {
+                    continue
+                } else if !self.ipv4OnlyMode && self.isSyntheticDNS(packet: packet, protocolNumber: proto.int32Value) {
                     Task { await self.process(packet: packet, protocolNumber: proto.int32Value) }
                 } else if self.experimentalIPv4Blocking && self.matchesOriginalIPv4(packet, family: proto.int32Value) {
                     self.recordRuleHit("ipv4")
@@ -355,6 +361,32 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
             self.readPackets()
         }
+    }
+
+    // Only accept the fixed local diagnostic endpoint and exact random-token format.
+    // Never forward these datagrams to the Internet or count them as blocked rules.
+    private func handleLocalProbe(_ packet: Data, family: Int32) -> Bool {
+        guard family == AF_INET, let udp = parseUDP(packet: packet, protocolNumber: family),
+              udp.destinationAddress == Data([198, 18, 0, 2]), udp.destinationPort == 53535 else { return false }
+        guard udp.payload.count == 40,
+              let request = String(data: udp.payload, encoding: .ascii),
+              request.hasPrefix("AG3:"),
+              UUID(uuidString: String(request.dropFirst(4))) != nil else { return true }
+        let stats = ruleStatsSnapshot()
+        let reply: [String: Any] = [
+            "nonce": request, "protocolVersion": 3, "ipv4OnlyMode": ipv4OnlyMode,
+            "loadedIPv4Rules": originalNetworkIPv4.count, "loadedPortRules": originalNetworkPorts.count,
+            "blockedIPv4Packets": stats["blockedIPv4Packets"] ?? 0,
+            "blockedTCPPackets": stats["blockedTCPPackets"] ?? 0,
+            "blockedUDPPackets": stats["blockedUDPPackets"] ?? 0,
+            "blockedDNSQueries": stats["blockedDNSQueries"] ?? 0
+        ]
+        guard let payload = try? JSONSerialization.data(withJSONObject: reply),
+              let response = makeUDPResponse(dns: payload, sourceAddress: udp.destinationAddress,
+                destinationAddress: udp.sourceAddress, sourcePort: udp.destinationPort,
+                destinationPort: udp.sourcePort, ipv6: false) else { return true }
+        _ = packetFlow.writePackets([response], withProtocols: [NSNumber(value: family)])
+        return true
     }
 
     private func matchesOriginalIPv4(_ packet: Data, family: Int32) -> Bool {
