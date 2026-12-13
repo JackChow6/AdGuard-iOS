@@ -8,7 +8,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     // Numeric endpoints avoid resolving the DoH server through our own synthetic DNS.
     // URLSession still performs normal HTTPS certificate validation.
     private let bootstrapDoHURLs = [URL(string: "https://1.1.1.1/dns-query")!,
+                                    URL(string: "https://1.0.0.1/dns-query")!,
                                     URL(string: "https://[2606:4700:4700::1111]/dns-query")!]
+    private lazy var dohSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = 3
+        config.timeoutIntervalForResource = 4
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
     private var blockedDomains = Set<String>()
     private var allowedDomains = Set<String>()
     private var originalNetworkPorts = Set<UInt16>()
@@ -80,6 +90,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         nativeEngineEnabled = (options?["experimentalNativeEngine"] as? NSNumber ?? saved?["experimentalNativeEngine"] as? NSNumber)?.boolValue == true
         experimentalIPv4Blocking = (options?["experimentalIPv4Blocking"] as? NSNumber ?? saved?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true
         dnsFilteringEnabled = (options?["dnsFilteringEnabled"] as? NSNumber ?? saved?["dnsFilteringEnabled"] as? NSNumber)?.boolValue ?? !(experimentalIPv4Blocking && !nativeEngineEnabled)
+        if dnsFilteringEnabled { _ = dohSession }
         if !dnsFilteringEnabled {
             // No synthetic DNS or upstream preflight when DNS filtering is off.
             startVerifiedTunnel(options: options, completionHandler: completionHandler)
@@ -536,7 +547,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         for endpoint in endpoints {
             guard !stopped else { throw URLError(.cancelled) }
             do {
-                return try await performDoH(query, endpoint: endpoint)
+                let response = try await performDoH(query, endpoint: endpoint)
+                // A transport success with SERVFAIL or REFUSED is not a usable DNS answer.
+                let rcode = response[3] & 0x0f
+                guard rcode != 2, rcode != 5 else { throw URLError(.dnsLookupFailed) }
+                return response
             } catch {
                 lastError = error
             }
@@ -551,9 +566,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         request.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
         request.setValue("application/dns-message", forHTTPHeaderField: "Accept")
         request.httpBody = query
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await dohSession.data(for: request)
         guard let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode), data.count >= 12,
+              (200...299).contains(http.statusCode),
+              http.url == endpoint,
+              http.mimeType?.lowercased() == "application/dns-message", data.count >= 12,
               query.count >= 12,
               data[0] == query[0], data[1] == query[1],
               data[2] & 0x80 != 0,
