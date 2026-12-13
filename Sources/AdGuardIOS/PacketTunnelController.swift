@@ -86,6 +86,8 @@ final class PacketTunnelController: ObservableObject {
                     虚拟网卡写入失败包：\(object["packetFlowWriteErrors"] == nil ? "不可用" : String(number("packetFlowWriteErrors")))
                     HEV 发送：\(number("engineTransmittedPackets")) 包 / \(number("engineTransmittedBytes")) 字节
                     HEV 接收：\(number("engineReceivedPackets")) 包 / \(number("engineReceivedBytes")) 字节
+                    加密 DNS 成功：\(object["dohSuccessfulQueries"] == nil ? "不可用" : String(number("dohSuccessfulQueries")))
+                    加密 DNS 失败：\(object["dohFailedQueries"] == nil ? "不可用" : String(number("dohFailedQueries")))
                     DNS 域名拦截：\(number("blockedDNSQueries")) 次
                     CNAME 别名拦截：\(number("blockedCNAMEQueries")) 次
                     IPv4 规则拦截：\(number("blockedIPv4Packets")) 包
