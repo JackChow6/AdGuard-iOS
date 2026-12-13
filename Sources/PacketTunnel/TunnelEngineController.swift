@@ -112,7 +112,7 @@ final class TunnelEngineController {
                 // HEV's C entry point blocks until shutdown and exposes no
                 // explicit ready callback. Require it to remain alive for a
                 // short grace period before reporting startup success.
-                queue.asyncAfter(deadline: .now() + .milliseconds(750)) {
+                self.queue.asyncAfter(deadline: .now() + .milliseconds(750)) {
                     guard self.startupPending, self.engine === engine else { return }
                     guard self.stopCompletions.isEmpty else { return }
                     guard engine.isRunning else {
