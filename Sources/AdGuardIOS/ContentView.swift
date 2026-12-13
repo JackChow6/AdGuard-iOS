@@ -10,7 +10,8 @@ struct ContentView: View {
     @State private var appGroupAvailable = false
     @State private var isEnabled = true
     @State private var isProtectionBusy = false
-    @State private var experimentalIPv4Blocking = false
+    @State private var experimentalIPv4Blocking = true
+    @State private var dnsFilteringEnabled = false
     @State private var experimentalNativeEngine = false
     @State private var dnsTestDomain = ""
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
@@ -50,8 +51,8 @@ struct ContentView: View {
                                     await systemDNS.removeConfiguration()
                                     message = "已请求关闭 VPN 和系统 DNS；Safari 系统开关需手动关闭"
                                 } else {
-                                    if !systemDNS.isConfigured { await systemDNS.installAdGuardDNS() }
-                                    if !packetTunnel.isConnected { await packetTunnel.configureAndStart(experimentalIPv4Blocking: experimentalIPv4Blocking, experimentalNativeEngine: experimentalNativeEngine) }
+                                    if !dnsFilteringEnabled && !systemDNS.isConfigured { await systemDNS.installAdGuardDNS() }
+                                    if !packetTunnel.isConnected { await packetTunnel.configureAndStart(experimentalIPv4Blocking: experimentalIPv4Blocking, experimentalNativeEngine: experimentalNativeEngine, dnsFilteringEnabled: dnsFilteringEnabled) }
                                     reloadSafari()
                                 }
                                 await systemDNS.refresh()
@@ -119,13 +120,17 @@ struct ContentView: View {
                 }
 
                 Section("VPN 隧道") {
+                    Toggle("原始 DNS 域名拦截（实验性）", isOn: $dnsFilteringEnabled)
+                        .disabled(packetTunnel.isConnected || packetTunnel.isBusy || isProtectionBusy)
+                    Text("可单独启用或与 IPv4 拦截组合；不需要全局转发。关闭时保留系统 DNS。")
+                        .font(.caption).foregroundStyle(.secondary)
                     Toggle("实验性全局 TCP / UDP 转发", isOn: $experimentalNativeEngine)
                         .disabled(packetTunnel.isConnected || packetTunnel.isBusy || isProtectionBusy)
                     Text("仅用于测试，默认关闭。可能导致网络中断，出现异常请立即停止 VPN。可与实验性 IPv4 地址拦截同时启用。")
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("原始 IPv4 拦截（实验性）", isOn: $experimentalIPv4Blocking)
                         .disabled(packetTunnel.isConnected || packetTunnel.isBusy || isProtectionBusy)
-                    Text("关闭全局转发、仅开启此项时，VPN 只接管原 APK 列出的 IPv4 目标地址，不接管系统 DNS，不启动 HEV。两项同时开启则测试全局转发及 IPv4 拦截。原版匹配语义尚未确认；异常时请停止 VPN。")
+                    Text("关闭全局转发和 DNS 域名拦截、仅开启此项时，VPN 只接管原 APK 列出的 IPv4 目标地址，不接管系统 DNS，不启动 HEV。两项同时开启则测试全局转发及 IPv4 拦截。原版匹配语义尚未确认；异常时请停止 VPN。")
                         .font(.caption).foregroundStyle(.secondary)
                     Label(packetTunnel.status,
                           systemImage: packetTunnel.isConnected ? "lock.shield.fill" : "network")
@@ -135,7 +140,7 @@ struct ContentView: View {
                             if packetTunnel.isConnected {
                                 await packetTunnel.stop()
                             } else {
-                                await packetTunnel.configureAndStart(experimentalIPv4Blocking: experimentalIPv4Blocking, experimentalNativeEngine: experimentalNativeEngine)
+                                await packetTunnel.configureAndStart(experimentalIPv4Blocking: experimentalIPv4Blocking, experimentalNativeEngine: experimentalNativeEngine, dnsFilteringEnabled: dnsFilteringEnabled)
                             }
                         }
                     } label: {
@@ -148,7 +153,7 @@ struct ContentView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(packetTunnel.isConnected ? .red : .blue)
                     .disabled(packetTunnel.isBusy)
-                    Text("默认模式仅接管系统发往虚拟 DNS 地址的 UDP/53 查询，匹配 APK 原始 DNS 规则后通过 Cloudflare DoH 转发。两个实验选项均关闭时，普通网络流量不经过隧道；当前不支持 DNS-over-TCP、IPv6 扩展头和分片 DNS 包。")
+                    Text("DNS 拦截开启时接管虚拟 IPv4 DNS 地址的 UDP/53 查询，使用原 APK 域名规则和 Cloudflare DoH。全局转发开启时执行端口拦截；关闭时未命中 IPv4 路由的流量不经过隧道。暂不支持 DNS-over-TCP、IPv6 扩展头和分片 DNS 包。")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("首次启动需要 iOS 授权添加 VPN 配置。若签名没有 Apple 授权的 packet-tunnel-provider 权限，系统会拒绝启动。")
                         .font(.caption2).foregroundStyle(.secondary)
