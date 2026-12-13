@@ -184,6 +184,9 @@ final class PacketTunnelController: ObservableObject {
                     let text = """
                     扩展通信：正常
                     拦截模式：\(object["ipv4OnlyMode"] as? Bool == true ? "仅 IPv4（DNS 不接管）" : "DNS 或全局模式")
+                    DNS 实际状态：\(object["dnsFilteringEnabled"] as? Bool == true ? "开启" : "关闭")
+                    DNS 预检选定上游：\(object["dnsUpstream"] as? String ?? "未知")
+                    DNS 预检异常：\(object["dnsStartupFailure"] as? String ?? "")
                     已加载 IPv4 规则：\(number("loadedIPv4Rules")) 条
                     已加载端口规则：\(number("loadedPortRules")) 条（仅全局模式执行）
                     统计状态：\(object["statisticsPartial"] as? Bool == true ? "部分数据（转发队列超时）" : "已返回")
@@ -268,6 +271,8 @@ final class PacketTunnelController: ObservableObject {
                             本地 PacketFlow 往返：成功（已收到匹配随机令牌）
                             模式：\(object["nativeEngineEnabled"] as? Bool == true ? "全局 TCP/UDP" : "选择性路由")
                             DNS 拦截：\(object["dnsFilteringEnabled"] as? Bool == true ? "开启" : "关闭")
+                            DNS 预检选定上游：\(object["dnsUpstream"] as? String ?? "未知")
+                            DNS 预检异常：\(object["dnsStartupFailure"] as? String ?? "")
                             已加载 IPv4：\(number("loadedIPv4Rules")) 条
                             已加载端口：\(number("loadedPortRules")) 条
                             IPv4 拦截：\(number("blockedIPv4Packets")) 包
