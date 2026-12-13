@@ -12,6 +12,7 @@ final class SOCKS5UDPAssociation {
         let connection: NWConnection
         var lastActivity = DispatchTime.now()
         var pending = 0
+        var receiving = false
         init(_ connection: NWConnection) { self.connection = connection }
     }
     private var flows: [Data: Flow] = [:]
@@ -100,12 +101,28 @@ final class SOCKS5UDPAssociation {
             connection.stateUpdateHandler = { [weak self, weak flow] state in
                 guard let self, let flow, self.flows[key] === flow else { return }
                 switch state {
-                case .ready: self.receiveRemote(key, flow)
-                case .failed, .cancelled: self.removeFlow(key, flow)
+                case .ready:
+                    // Network.framework may report ready again after a path change.
+                    // Keep exactly one receive loop per flow.
+                    if !flow.receiving {
+                        flow.receiving = true
+                        self.receiveRemote(key, flow)
+                    }
+                case .waiting(let error):
+                    NSLog("SOCKS5 upstream UDP waiting: %@", String(describing: error))
+                case .failed(let error):
+                    NSLog("SOCKS5 upstream UDP failed: %@", String(describing: error))
+                    self.removeFlow(key, flow)
+                case .cancelled: self.removeFlow(key, flow)
                 default: break
                 }
             }
             connection.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + 10) { [weak self, weak flow] in
+                guard let self, let flow, self.flows[key] === flow, !flow.receiving else { return }
+                NSLog("SOCKS5 upstream UDP setup timed out")
+                self.removeFlow(key, flow)
+            }
         }
         guard flow.pending < 32 else { return }
         flow.pending += 1
@@ -113,14 +130,21 @@ final class SOCKS5UDPAssociation {
         flow.connection.send(content: datagram.payload, completion: .contentProcessed { [weak self, weak flow] error in
             guard let self, let flow, self.flows[key] === flow else { return }
             flow.pending -= 1
-            if error != nil { self.removeFlow(key, flow) }
+            if let error {
+                NSLog("SOCKS5 upstream UDP send failed: %@", String(describing: error))
+                self.removeFlow(key, flow)
+            }
         })
     }
 
     private func receiveRemote(_ key: Data, _ flow: Flow) {
         flow.connection.receiveMessage { [weak self, weak flow] data, _, _, error in
             guard let self, let flow, self.flows[key] === flow else { return }
-            guard error == nil else { self.removeFlow(key, flow); return }
+            if let error {
+                NSLog("SOCKS5 upstream UDP receive failed: %@", String(describing: error))
+                self.removeFlow(key, flow)
+                return
+            }
             if let data {
                 flow.lastActivity = .now()
                 if case let .hostPort(host, port)? = flow.connection.currentPath?.remoteEndpoint {
