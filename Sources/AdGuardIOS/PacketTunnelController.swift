@@ -132,6 +132,9 @@ final class PacketTunnelController: ObservableObject {
                     HEV 接收：\(number("engineReceivedPackets")) 包 / \(number("engineReceivedBytes")) 字节
                     加密 DNS 成功：\(object["dohSuccessfulQueries"] == nil ? "不可用" : String(number("dohSuccessfulQueries")))
                     加密 DNS 失败：\(object["dohFailedQueries"] == nil ? "不可用" : String(number("dohFailedQueries")))
+                    收到 DNS 请求：\(number("dnsReceivedQueries")) 次
+                    成功写回 DNS 应答：\(number("dnsWrittenReplies")) 次
+                    DNS 应答写回失败：\(number("dnsWriteFailures")) 次
                     DNS 域名拦截：\(number("blockedDNSQueries")) 次
                     CNAME 别名拦截：\(number("blockedCNAMEQueries")) 次
                     IPv4 规则拦截：\(number("blockedIPv4Packets")) 包
