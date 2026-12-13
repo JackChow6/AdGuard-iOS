@@ -26,6 +26,9 @@ for port in policy.blockedPorts {
     check(!policy.deniesTCP(SOCKS5Request.parse(control)), "UDP control endpoint must not be blocked")
 }
 check(SOCKS5UDPDatagram.decode(Data([0,0,1,1,127,0,0,1,0,53])) == nil, "Fragment must be rejected")
+let denialStats = policy.stats()
+check(denialStats.blockedTCP == 170, "TCP denial counter mismatch")
+check(denialStats.blockedUDP == 170, "UDP denial counter mismatch")
 print("PASS: all 65535 TCP and UDP ports; 170 original blocked ports; UDP control and framing")
 
 let addresses = Set(rules.split(whereSeparator: \.isNewline).compactMap { raw -> String? in
