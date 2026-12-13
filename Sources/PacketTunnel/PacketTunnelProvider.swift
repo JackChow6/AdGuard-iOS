@@ -161,6 +161,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         result["packetsFromEngine"] = bridge.fromEnginePackets
                         result["bytesFromEngine"] = bridge.fromEngineBytes
                         result["bridgeDroppedPackets"] = bridge.droppedPackets
+                        result["invalidOutboundFrames"] = bridge.invalidOutboundFrames
+                        result["invalidInboundFrames"] = bridge.invalidInboundFrames
+                        result["socketSendErrors"] = bridge.socketSendErrors
+                        result["socketReceiveErrors"] = bridge.socketReceiveErrors
+                        result["packetFlowWriteErrors"] = bridge.packetFlowWriteErrors
                     }
                     if let engine {
                         result["engineTransmittedPackets"] = engine.transmittedPackets
