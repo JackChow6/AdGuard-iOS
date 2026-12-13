@@ -24,6 +24,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var blockedDNSQueries: UInt64 = 0
     private var blockedCNAMEQueries: UInt64 = 0
     private var blockedIPv4Packets: UInt64 = 0
+    private var blockedTCPPackets: UInt64 = 0
+    private var blockedUDPPackets: UInt64 = 0
     private var dohSuccessfulQueries: UInt64 = 0
     private var dohFailedQueries: UInt64 = 0
     private var dnsReceivedQueries: UInt64 = 0
@@ -36,6 +38,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             case "dns": blockedDNSQueries &+= 1
             case "cname": blockedCNAMEQueries &+= 1
             case "ipv4": blockedIPv4Packets &+= 1
+            case "tcpPacket": blockedTCPPackets &+= 1
+            case "udpPacket": blockedUDPPackets &+= 1
             case "dohSuccess": dohSuccessfulQueries &+= 1
             case "dohFailure": dohFailedQueries &+= 1
             case "dnsReceived": dnsReceivedQueries &+= 1
@@ -51,6 +55,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             ["blockedDNSQueries": blockedDNSQueries,
              "blockedCNAMEQueries": blockedCNAMEQueries,
              "blockedIPv4Packets": blockedIPv4Packets,
+             "blockedTCPPackets": blockedTCPPackets,
+             "blockedUDPPackets": blockedUDPPackets,
              "dohSuccessfulQueries": dohSuccessfulQueries,
              "dohFailedQueries": dohFailedQueries,
              "dnsReceivedQueries": dnsReceivedQueries,
@@ -336,6 +342,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     self.recordRuleHit("ipv4")
                     continue
                 } else if self.nativeEngineEnabled {
+                    if let match = OriginalPortPolicy.packetMatch(packet, family: proto.int32Value, ports: self.originalNetworkPorts) {
+                        self.recordRuleHit(match == .tcp ? "tcpPacket" : "udpPacket")
+                        continue
+                    }
                     forwardedPackets.append(packet)
                     forwardedProtocols.append(proto)
                 }
