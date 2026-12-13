@@ -160,7 +160,21 @@ struct ContentView: View {
                     Text(trafficStatsText)
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
-                    Text("统计包含 PacketFlow 桥接收发、桥接丢包及 HEV 引擎计数；不代表规则命中拦截数。")
+                        .task(id: packetTunnel.isConnected && experimentalNativeEngine) {
+                            guard packetTunnel.isConnected && experimentalNativeEngine else {
+                                trafficStatsText = "启动实验性全局 VPN 后可读取隧道流量统计"
+                                return
+                            }
+                            while !Task.isCancelled {
+                                trafficStatsText = await packetTunnel.fetchTrafficStats()
+                                do {
+                                    try await Task.sleep(nanoseconds: 3_000_000_000)
+                                } catch {
+                                    break
+                                }
+                            }
+                        }
+                    Text("统计每 3 秒自动刷新，包含 PacketFlow 桥接收发、桥接丢包及 HEV 引擎计数；不代表规则命中拦截数。")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
 
