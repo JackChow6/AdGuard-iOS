@@ -5,7 +5,6 @@ import Darwin
 /// Packet tunnel with DNS-only default routing. HEV can be started experimentally,
 /// but full-device routes remain deliberately disabled until end-to-end validation.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private let dohURL = URL(string: "https://dns.cloudflare.com/dns-query")!
     // Numeric endpoints avoid resolving the DoH server through our own synthetic DNS.
     // URLSession still performs normal HTTPS certificate validation.
     private let bootstrapDoHURLs = [URL(string: "https://1.1.1.1/dns-query")!,
@@ -430,9 +429,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func forwardDoH(_ query: Data) async throws -> Data {
-        // Keep the existing DNS-only endpoint unchanged. In experimental full
-        // routing, do not fall back to a hostname or plaintext DNS.
-        let endpoints = nativeEngineEnabled ? bootstrapDoHURLs : [dohURL]
+        // Both DNS-only and full routing install synthetic DNS. Neither may
+        // depend on a hostname lookup to bootstrap the encrypted upstream.
+        let endpoints = bootstrapDoHURLs
         var lastError: Error = URLError(.cannotConnectToHost)
         for endpoint in endpoints {
             guard !stopped else { throw URLError(.cancelled) }
@@ -448,7 +447,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func performDoH(_ query: Data, endpoint: URL) async throws -> Data {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = nativeEngineEnabled ? 4 : 8
+        request.timeoutInterval = 4
         request.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
         request.setValue("application/dns-message", forHTTPHeaderField: "Accept")
         request.httpBody = query
@@ -576,7 +575,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             packet.append(sourceAddress)
             packet.append(destinationAddress)
             let checksum = transportChecksumIPv6(source: sourceAddress, destination: destinationAddress, payload: udp)
-            write16(checksum, into: &udp, at: 6)
+            write16(checksum == 0 ? 0xffff : checksum, into: &udp, at: 6)
             packet.removeAll(keepingCapacity: true)
             packet.append(contentsOf: [0x60, 0, 0, 0])
             append16(UInt16(udpLength), to: &packet)
@@ -597,7 +596,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let ipChecksum = internetChecksum(packet)
             write16(ipChecksum, into: &packet, at: 10)
             let checksum = transportChecksumIPv4(source: sourceAddress, destination: destinationAddress, payload: udp)
-            write16(checksum, into: &udp, at: 6)
+            write16(checksum == 0 ? 0xffff : checksum, into: &udp, at: 6)
             packet.append(udp)
         }
         return packet
