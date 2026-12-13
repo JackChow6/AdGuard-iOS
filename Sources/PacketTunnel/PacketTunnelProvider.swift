@@ -18,6 +18,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var engineController: TunnelEngineController?
     private var nativeEngineEnabled = false
     private var experimentalIPv4Blocking = false
+    // Selective IPv4 interception does not depend on DNS or the HEV engine.
+    private var ipv4OnlyMode: Bool { experimentalIPv4Blocking && !nativeEngineEnabled }
     private let ruleStatsQueue = DispatchQueue(label: "adguard.rule.stats")
     private var blockedDNSQueries: UInt64 = 0
     private var blockedCNAMEQueries: UInt64 = 0
@@ -70,6 +72,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let saved = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
         nativeEngineEnabled = (options?["experimentalNativeEngine"] as? NSNumber ?? saved?["experimentalNativeEngine"] as? NSNumber)?.boolValue == true
         experimentalIPv4Blocking = (options?["experimentalIPv4Blocking"] as? NSNumber ?? saved?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true
+        if ipv4OnlyMode {
+            // Route only original IPv4 destinations; leave the system DNS intact.
+            startVerifiedTunnel(options: options, completionHandler: completionHandler)
+            return
+        }
         // Verify encrypted DNS connectivity before installing routes. A failing
         // upstream must not leave the device with an unusable DNS tunnel.
         Task {
@@ -132,8 +139,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func applyTunnelSettings(options: [String: NSObject]?,
                                      completionHandler: @escaping (Error?) -> Void) {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
-        let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.255.0"])
-        ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "198.18.0.2",
+        let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: [ipv4OnlyMode ? "255.255.255.255" : "255.255.255.0"])
+        ipv4.includedRoutes = ipv4OnlyMode ? [] : [NEIPv4Route(destinationAddress: "198.18.0.2",
                                             subnetMask: "255.255.255.255")]
         if nativeEngineEnabled {
             // Explicit experimental mode only: route all IPv4 traffic through PacketFlow.
@@ -141,13 +148,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         // Explicit opt-in only: interpret original IPv4 literals as destination addresses.
         // This experimental interpretation has not been verified against the Android engine.
-        if experimentalIPv4Blocking && !nativeEngineEnabled {
-            ipv4.includedRoutes = (ipv4.includedRoutes ?? []) + originalNetworkIPv4.sorted().map {
+        if ipv4OnlyMode {
+            ipv4.includedRoutes = originalNetworkIPv4.sorted().map {
                 NEIPv4Route(destinationAddress: $0, subnetMask: "255.255.255.255")
             }
         }
         settings.ipv4Settings = ipv4
 
+        if !ipv4OnlyMode {
         let ipv6 = NEIPv6Settings(addresses: ["fd00:adad::1"], networkPrefixLengths: [64])
         ipv6.includedRoutes = [NEIPv6Route(destinationAddress: "fd00:adad::2",
                                             networkPrefixLength: 128)]
@@ -160,6 +168,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:adad::2"])
         dns.matchDomains = [""]
         settings.dnsSettings = dns
+        }
         settings.mtu = 1500
 
         setTunnelNetworkSettings(settings) { [weak self] error in
@@ -197,7 +206,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         var base: [String: Any] = ["nativeEngineEnabled": nativeEngineEnabled,
                                    "protocolVersion": 2,
-                                   "nativeStatsAvailable": false]
+                                   "nativeStatsAvailable": false,
+                                   "ipv4OnlyMode": ipv4OnlyMode,
+                                   "loadedIPv4Rules": originalNetworkIPv4.count,
+                                   "loadedPortRules": originalNetworkPorts.count]
         for (key, value) in ruleStatsSnapshot() { base[key] = value }
         guard let controller = engineController else {
             base["engineRunning"] = false
@@ -318,7 +330,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             forwardedPackets.reserveCapacity(packets.count)
             forwardedProtocols.reserveCapacity(protocols.count)
             for (packet, proto) in zip(packets, protocols) {
-                if self.isSyntheticDNS(packet: packet, protocolNumber: proto.int32Value) {
+                if !self.ipv4OnlyMode && self.isSyntheticDNS(packet: packet, protocolNumber: proto.int32Value) {
                     Task { await self.process(packet: packet, protocolNumber: proto.int32Value) }
                 } else if self.experimentalIPv4Blocking && self.matchesOriginalIPv4(packet, family: proto.int32Value) {
                     self.recordRuleHit("ipv4")
