@@ -246,6 +246,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard !stopped else { return }
         packetFlow.readPackets { [weak self] packets, protocols in
             guard let self, !self.stopped else { return }
+            var forwardedPackets = [Data]()
+            var forwardedProtocols = [NSNumber]()
+            forwardedPackets.reserveCapacity(packets.count)
+            forwardedProtocols.reserveCapacity(protocols.count)
             for (packet, proto) in zip(packets, protocols) {
                 if self.isSyntheticDNS(packet: packet, protocolNumber: proto.int32Value) {
                     Task { await self.process(packet: packet, protocolNumber: proto.int32Value) }
@@ -253,8 +257,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     self.recordRuleHit("ipv4")
                     continue
                 } else if self.nativeEngineEnabled {
-                    self.engineController?.forwardPackets([packet], protocols: [proto])
+                    forwardedPackets.append(packet)
+                    forwardedProtocols.append(proto)
                 }
+            }
+            if !forwardedPackets.isEmpty {
+                self.engineController?.forwardPackets(forwardedPackets, protocols: forwardedProtocols)
             }
             self.readPackets()
         }
