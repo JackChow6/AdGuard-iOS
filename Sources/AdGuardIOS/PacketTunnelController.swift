@@ -48,6 +48,43 @@ final class PacketTunnelController: ObservableObject {
         }
     }
 
+
+    func fetchTrafficStats() async -> String {
+        guard let session = manager?.connection as? NETunnelProviderSession else {
+            return "VPN 尚未连接"
+        }
+        return await withCheckedContinuation { continuation in
+            let payload = (try? JSONSerialization.data(withJSONObject: ["command": "stats"])) ?? Data()
+            do {
+                try session.sendProviderMessage(payload) { data in
+                    guard let data,
+                          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                        continuation.resume(returning: "当前模式没有可用的 HEV 统计数据")
+                        return
+                    }
+                    if let error = object["error"] as? String {
+                        continuation.resume(returning: error)
+                        return
+                    }
+                    func number(_ key: String) -> UInt64 {
+                        (object[key] as? NSNumber)?.uint64Value ?? 0
+                    }
+                    let text = """
+                    HEV 运行：\((object["engineRunning"] as? Bool == true) ? "是" : "否")
+                    进入引擎：\(number("packetsToEngine")) 包 / \(number("bytesToEngine")) 字节
+                    离开引擎：\(number("packetsFromEngine")) 包 / \(number("bytesFromEngine")) 字节
+                    桥接丢包：\(number("bridgeDroppedPackets")) 包
+                    HEV 发送：\(number("engineTransmittedPackets")) 包 / \(number("engineTransmittedBytes")) 字节
+                    HEV 接收：\(number("engineReceivedPackets")) 包 / \(number("engineReceivedBytes")) 字节
+                    """
+                    continuation.resume(returning: text)
+                }
+            } catch {
+                continuation.resume(returning: "读取统计失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
     func stop() async {
         manager?.connection.stopVPNTunnel()
         await refresh()
