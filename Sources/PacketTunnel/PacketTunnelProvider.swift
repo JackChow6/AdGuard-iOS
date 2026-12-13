@@ -107,11 +107,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func handleAppMessage(_ messageData: Data,
                                    completionHandler: ((Data?) -> Void)? = nil) {
-        guard let completionHandler,
-              let message = try? JSONSerialization.jsonObject(with: messageData) as? [String: String],
+        guard let reply = completionHandler else { return }
+        guard let message = try? JSONSerialization.jsonObject(with: messageData) as? [String: String],
               message["command"] == "stats",
               let controller = engineController else {
-            completionHandler((try? JSONSerialization.data(withJSONObject: ["error": "statistics unavailable"])) )
+            reply(try? JSONSerialization.data(withJSONObject: ["error": "statistics unavailable"]))
             return
         }
         controller.bridgeStats { bridge in
@@ -130,7 +130,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     result["engineReceivedPackets"] = engine.receivedPackets
                     result["engineReceivedBytes"] = engine.receivedBytes
                 }
-                completionHandler(try? JSONSerialization.data(withJSONObject: result))
+                reply(try? JSONSerialization.data(withJSONObject: result))
             }
         }
     }
