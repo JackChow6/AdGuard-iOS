@@ -9,6 +9,7 @@ final class TunnelPacketBridge {
     private let queue = DispatchQueue(label: "adguard.tunnel.packetbridge")
     private var reader: DispatchSourceRead?
     private var writer: DispatchSourceWrite?
+    private var writerSuspended = true
     private var running = false
     private var pendingFrames: [Data] = []
     private var pendingBytes = 0
@@ -31,9 +32,9 @@ final class TunnelPacketBridge {
             let writeSource = DispatchSource.makeWriteSource(fileDescriptor: self.pair.bridgeFD, queue: self.queue)
             writeSource.setEventHandler { [weak self] in self?.flushPending() }
             self.writer = writeSource
-            // Keep write monitoring disabled until the first EAGAIN to avoid a busy loop.
-            writeSource.suspend()
             writeSource.resume()
+            writeSource.suspend()
+            self.writerSuspended = true
         }
     }
 
@@ -44,8 +45,12 @@ final class TunnelPacketBridge {
             self.pendingBytes = 0
             self.reader?.cancel()
             self.reader = nil
-            self.writer?.cancel()
+            if let writer = self.writer {
+                if self.writerSuspended { writer.resume() }
+                writer.cancel()
+            }
             self.writer = nil
+            self.writerSuspended = true
             completion()
         }
     }
@@ -104,9 +109,12 @@ final class TunnelPacketBridge {
 
     private func setWriterActive(_ active: Bool) {
         guard let writer else { return }
-        if active {
-            // Dispatch sources are resumed after creation and stay armed;
-            // the handler simply returns when there is no queued data.
+        if active && writerSuspended {
+            writerSuspended = false
+            writer.resume()
+        } else if !active && !writerSuspended {
+            writerSuspended = true
+            writer.suspend()
         }
     }
 
