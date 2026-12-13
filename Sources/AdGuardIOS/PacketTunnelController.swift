@@ -79,6 +79,8 @@ final class PacketTunnelController: ObservableObject {
                     DNS 域名拦截：\(number("blockedDNSQueries")) 次
                     CNAME 别名拦截：\(number("blockedCNAMEQueries")) 次
                     IPv4 规则拦截：\(number("blockedIPv4Packets")) 包
+                    TCP 端口拦截：\(number("blockedTCPPorts")) 次
+                    UDP 端口拦截：\(number("blockedUDPPorts")) 次
                     """
                     continuation.resume(returning: text)
                 }
