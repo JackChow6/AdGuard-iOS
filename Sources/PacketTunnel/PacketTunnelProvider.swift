@@ -24,6 +24,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var blockedIPv4Packets: UInt64 = 0
     private var dohSuccessfulQueries: UInt64 = 0
     private var dohFailedQueries: UInt64 = 0
+    private var dnsReceivedQueries: UInt64 = 0
+    private var dnsWrittenReplies: UInt64 = 0
+    private var dnsWriteFailures: UInt64 = 0
 
     private func recordRuleHit(_ kind: String) {
         ruleStatsQueue.sync {
@@ -33,6 +36,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             case "ipv4": blockedIPv4Packets &+= 1
             case "dohSuccess": dohSuccessfulQueries &+= 1
             case "dohFailure": dohFailedQueries &+= 1
+            case "dnsReceived": dnsReceivedQueries &+= 1
+            case "dnsWritten": dnsWrittenReplies &+= 1
+            case "dnsWriteFailure": dnsWriteFailures &+= 1
             default: break
             }
         }
@@ -44,7 +50,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
              "blockedCNAMEQueries": blockedCNAMEQueries,
              "blockedIPv4Packets": blockedIPv4Packets,
              "dohSuccessfulQueries": dohSuccessfulQueries,
-             "dohFailedQueries": dohFailedQueries]
+             "dohFailedQueries": dohFailedQueries,
+             "dnsReceivedQueries": dnsReceivedQueries,
+             "dnsWrittenReplies": dnsWrittenReplies,
+             "dnsWriteFailures": dnsWriteFailures]
         }
     }
 
@@ -61,6 +70,33 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let saved = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
         nativeEngineEnabled = (options?["experimentalNativeEngine"] as? NSNumber ?? saved?["experimentalNativeEngine"] as? NSNumber)?.boolValue == true
         experimentalIPv4Blocking = (options?["experimentalIPv4Blocking"] as? NSNumber ?? saved?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true
+        // Verify encrypted DNS connectivity before installing routes. A failing
+        // upstream must not leave the device with an unusable DNS tunnel.
+        Task {
+            do {
+                try await verifyUpstreamDNS()
+                guard !stopped else { throw URLError(.cancelled) }
+                startVerifiedTunnel(options: options, completionHandler: completionHandler)
+            } catch {
+                completionHandler(NSError(domain: "AdGuardPacketTunnel", code: 1003,
+                    userInfo: [NSLocalizedDescriptionKey: "加密 DNS 上游预检失败，未接管系统网络：\(error.localizedDescription)"]))
+            }
+        }
+    }
+
+    private func verifyUpstreamDNS() async throws {
+        // A fixed A query for example.com, which is not in the bundled domain rules.
+        let query = Data([0x41, 0x47, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+                          7, 101, 120, 97, 109, 112, 108, 101,
+                          3, 99, 111, 109, 0, 0, 1, 0, 1])
+        let response = try await forwardDoH(query)
+        guard response[3] & 0x0f == 0, read16(response, 6) > 0 else {
+            throw URLError(.dnsLookupFailed)
+        }
+    }
+
+    private func startVerifiedTunnel(options: [String: NSObject]?,
+                                     completionHandler: @escaping (Error?) -> Void) {
         if nativeEngineEnabled {
             let controller = TunnelEngineController(ruleText: originalRuleText)
             engineController = controller
@@ -327,6 +363,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
               parsed.payload[2] & 0xf8 == 0,
               let question = parseDNSQuestion(parsed.payload) else { return }
 
+        recordRuleHit("dnsReceived")
         let dnsResponse: Data
         if isBlocked(question.name) {
             recordRuleHit("dns")
@@ -357,7 +394,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             ipv6: parsed.ipv6
         ) else { return }
 
-        packetFlow.writePackets([responsePacket], withProtocols: [NSNumber(value: protocolNumber)])
+        let written = packetFlow.writePackets([responsePacket], withProtocols: [NSNumber(value: protocolNumber)])
+        recordRuleHit(written ? "dnsWritten" : "dnsWriteFailure")
     }
 
     // Inspect CNAME answers using the same original APK domain rules.
