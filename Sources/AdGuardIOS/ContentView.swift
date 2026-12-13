@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var experimentalNativeEngine = false
     @State private var dnsTestDomain = ""
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
+    @State private var trafficStatsText = "启动实验性全局 VPN 后可读取隧道流量统计"
     @State private var isDNSLoading = false
     @StateObject private var systemDNS = SystemDNSSettings()
     @StateObject private var packetTunnel = PacketTunnelController()
@@ -148,6 +149,18 @@ struct ContentView: View {
                     Text("默认模式仅接管系统发往虚拟 DNS 地址的 UDP/53 查询，匹配 APK 原始 DNS 规则后通过 Cloudflare DoH 转发。两个实验选项均关闭时，普通网络流量不经过隧道；当前不支持 DNS-over-TCP、IPv6 扩展头和分片 DNS 包。")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("首次启动需要 iOS 授权添加 VPN 配置。若签名没有 Apple 授权的 packet-tunnel-provider 权限，系统会拒绝启动。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+
+                Section("VPN 流量统计（实验性全局模式）") {
+                    Button("刷新隧道统计") {
+                        Task { trafficStatsText = await packetTunnel.fetchTrafficStats() }
+                    }
+                    .disabled(!packetTunnel.isConnected || packetTunnel.isBusy)
+                    Text(trafficStatsText)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                    Text("统计包含 PacketFlow 桥接收发、桥接丢包及 HEV 引擎计数；不代表规则命中拦截数。")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
 
