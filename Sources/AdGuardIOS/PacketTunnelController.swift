@@ -112,15 +112,31 @@ final class PacketTunnelController: ObservableObject {
             return "VPN 尚未连接"
         }
         guard session.status == .connected else { return "VPN 尚未完成连接：\(statusText(session.status))" }
+        let config = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
+        let selective = (config?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true &&
+            (config?["experimentalNativeEngine"] as? NSNumber)?.boolValue != true
+        if selective {
+            // The local data-plane probe is the verified statistics path on
+            // devices where provider messages return nil. Do not require IPC.
+            return await Self.runLocalProbe()
+        }
+        let result = await fetchProviderTrafficStats(session)
+        guard !result.valid, !Task.isCancelled, manager?.connection === session,
+              session.status == .connected else { return result.text }
+        let probe = await Self.runLocalProbe()
+        return probe + "\n\n系统消息接口：未取得统计，HEV 详细计数不可用。\n" + result.text
+    }
+
+    private func fetchProviderTrafficStats(_ session: NETunnelProviderSession) async -> (text: String, valid: Bool) {
         return await withCheckedContinuation { continuation in
             let lock = NSLock()
             var completed = false
-            func finish(_ message: String) {
+            func finish(_ message: String, valid: Bool = false) {
                 lock.lock()
                 guard !completed else { lock.unlock(); return }
                 completed = true
                 lock.unlock()
-                continuation.resume(returning: message)
+                continuation.resume(returning: (text: message, valid: valid))
             }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 6) {
                 finish("VPN 扩展通信超时（6 秒）；尚未确认拦截运行。")
@@ -195,7 +211,7 @@ final class PacketTunnelController: ObservableObject {
                     SOCKS5 TCP 拒绝：\(number("blockedTCPPorts")) 次
                     SOCKS5 UDP 拒绝：\(number("blockedUDPPorts")) 次
                     """
-                    finish(text)
+                    finish(text, valid: true)
                 }
             } catch {
                 finish("读取统计失败：\(error.localizedDescription)")
