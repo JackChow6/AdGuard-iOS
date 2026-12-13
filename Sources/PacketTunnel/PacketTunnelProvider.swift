@@ -6,6 +6,10 @@ import Darwin
 /// but full-device routes remain deliberately disabled until end-to-end validation.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let dohURL = URL(string: "https://dns.cloudflare.com/dns-query")!
+    // Numeric endpoints avoid resolving the DoH server through our own synthetic DNS.
+    // URLSession still performs normal HTTPS certificate validation.
+    private let bootstrapDoHURLs = [URL(string: "https://1.1.1.1/dns-query")!,
+                                    URL(string: "https://[2606:4700:4700::1111]/dns-query")!]
     private var blockedDomains = Set<String>()
     private var allowedDomains = Set<String>()
     private var originalNetworkPorts = Set<UInt16>()
@@ -19,6 +23,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var blockedDNSQueries: UInt64 = 0
     private var blockedCNAMEQueries: UInt64 = 0
     private var blockedIPv4Packets: UInt64 = 0
+    private var dohSuccessfulQueries: UInt64 = 0
+    private var dohFailedQueries: UInt64 = 0
 
     private func recordRuleHit(_ kind: String) {
         ruleStatsQueue.sync {
@@ -26,6 +32,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             case "dns": blockedDNSQueries &+= 1
             case "cname": blockedCNAMEQueries &+= 1
             case "ipv4": blockedIPv4Packets &+= 1
+            case "dohSuccess": dohSuccessfulQueries &+= 1
+            case "dohFailure": dohFailedQueries &+= 1
             default: break
             }
         }
@@ -35,7 +43,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         ruleStatsQueue.sync {
             ["blockedDNSQueries": blockedDNSQueries,
              "blockedCNAMEQueries": blockedCNAMEQueries,
-             "blockedIPv4Packets": blockedIPv4Packets]
+             "blockedIPv4Packets": blockedIPv4Packets,
+             "dohSuccessfulQueries": dohSuccessfulQueries,
+             "dohFailedQueries": dohFailedQueries]
         }
     }
 
@@ -303,6 +313,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } else {
             do {
                 let upstream = try await forwardDoH(parsed.payload)
+                recordRuleHit("dohSuccess")
                 if !matches(question.name, in: allowedDomains), try containsBlockedAlias(upstream) {
                     recordRuleHit("cname")
                     dnsResponse = makeNXDomain(query: parsed.payload, questionEnd: question.endOffset)
@@ -310,6 +321,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     dnsResponse = upstream
                 }
             } catch {
+                recordRuleHit("dohFailure")
                 // Fail closed for DNS: return SERVFAIL rather than leak a plaintext query.
                 dnsResponse = makeServerFailure(query: parsed.payload, questionEnd: question.endOffset)
             }
@@ -396,9 +408,25 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func forwardDoH(_ query: Data) async throws -> Data {
-        var request = URLRequest(url: dohURL)
+        // Keep the existing DNS-only endpoint unchanged. In experimental full
+        // routing, do not fall back to a hostname or plaintext DNS.
+        let endpoints = nativeEngineEnabled ? bootstrapDoHURLs : [dohURL]
+        var lastError: Error = URLError(.cannotConnectToHost)
+        for endpoint in endpoints {
+            guard !stopped else { throw URLError(.cancelled) }
+            do {
+                return try await performDoH(query, endpoint: endpoint)
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    private func performDoH(_ query: Data, endpoint: URL) async throws -> Data {
+        var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 8
+        request.timeoutInterval = nativeEngineEnabled ? 4 : 8
         request.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
         request.setValue("application/dns-message", forHTTPHeaderField: "Accept")
         request.httpBody = query
