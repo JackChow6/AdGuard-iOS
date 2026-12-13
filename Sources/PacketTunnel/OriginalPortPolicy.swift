@@ -1,9 +1,17 @@
 import Foundation
 
 // Experimental interpretation of numeric *:port$network rules.
-// Apply to actual remote destinations, not the UDP ASSOCIATE control endpoint.
-struct OriginalPortPolicy {
+// Counters record only actual policy denials in the SOCKS5 TCP/UDP path.
+final class OriginalPortPolicy {
+    struct Stats {
+        let blockedTCP: UInt64
+        let blockedUDP: UInt64
+    }
+
     let blockedPorts: Set<UInt16>
+    private let lock = NSLock()
+    private var blockedTCPCount: UInt64 = 0
+    private var blockedUDPCount: UInt64 = 0
 
     init(ruleText: String) {
         var ports = Set<UInt16>()
@@ -19,11 +27,25 @@ struct OriginalPortPolicy {
     }
 
     func deniesTCP(_ request: SOCKS5Request.ParseResult) -> Bool {
-        guard case let .request(command, _, port, _) = request, command == .connect else { return false }
-        return blockedPorts.contains(port)
+        guard case let .request(command, _, port, _) = request, command == .connect,
+              blockedPorts.contains(port) else { return false }
+        lock.lock()
+        blockedTCPCount &+= 1
+        lock.unlock()
+        return true
     }
 
     func deniesUDP(_ datagram: SOCKS5UDPDatagram.Datagram) -> Bool {
-        blockedPorts.contains(datagram.port)
+        guard blockedPorts.contains(datagram.port) else { return false }
+        lock.lock()
+        blockedUDPCount &+= 1
+        lock.unlock()
+        return true
+    }
+
+    func stats() -> Stats {
+        lock.lock()
+        defer { lock.unlock() }
+        return Stats(blockedTCP: blockedTCPCount, blockedUDP: blockedUDPCount)
     }
 }
