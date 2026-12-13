@@ -68,8 +68,7 @@ final class SOCKS5UDPAssociation {
         connection.receiveMessage { [weak self] data, _, _, error in
             guard let self, self.peer === connection else { return }
             guard error == nil else { self.stop(); return }
-            if let data, let datagram = SOCKS5UDPDatagram.decode(data),
-               !self.policy.deniesUDP(datagram) {
+            if let data, let datagram = SOCKS5UDPDatagram.decode(data) {
                 self.forward(datagram)
             }
             self.receive(connection)
