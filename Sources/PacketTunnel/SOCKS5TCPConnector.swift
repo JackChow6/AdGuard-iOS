@@ -47,17 +47,26 @@ enum SOCKS5TCPConnector {
                     onRelay(relay)
                     relay.start(initialPayload: initialPayload, completion: {})
                 })
-            case .failed, .cancelled:
+            case .failed(let error):
+                NSLog("SOCKS5 upstream TCP failed: %@", String(describing: error))
                 pending = false
                 upstream.stateUpdateHandler = nil
                 upstream.cancel()
                 reject(client, code: 4)
+            case .cancelled:
+                pending = false
+                upstream.stateUpdateHandler = nil
+                upstream.cancel()
+                reject(client, code: 4)
+            case .waiting(let error):
+                NSLog("SOCKS5 upstream TCP waiting: %@", String(describing: error))
             default: break
             }
         }
         upstream.start(queue: queue)
         queue.asyncAfter(deadline: .now() + 10) {
             guard pending else { return }
+            NSLog("SOCKS5 upstream TCP connection timed out")
             pending = false
             upstream.stateUpdateHandler = nil
             upstream.cancel()
