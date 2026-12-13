@@ -13,6 +13,10 @@ final class SOCKS5LocalListener {
         self.policy = policy
     }
 
+    func policyStats() -> OriginalPortPolicy.Stats {
+        policy.stats()
+    }
+
     func start(completion: @escaping (Result<UInt16, Error>) -> Void) {
         queue.async {
             guard self.listener == nil else {
