@@ -60,7 +60,21 @@ final class PacketTunnelController: ObservableObject {
             do {
                 try session.sendProviderMessage(payload) { data in
                     guard let data else {
-                        continuation.resume(returning: "VPN 扩展未返回统计数据，请检查扩展是否正在运行")
+                        // Probe the extension without touching HEV or bridge queues.
+                        let ping = Data("{\"command\":\"ping\"}".utf8)
+                        do {
+                            try session.sendProviderMessage(ping) { response in
+                                if let response,
+                                   let object = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
+                                   object["alive"] as? Bool == true {
+                                    continuation.resume(returning: "VPN 扩展仍在运行，但统计请求失败。请关闭全局转发后重试。")
+                                } else {
+                                    continuation.resume(returning: "VPN 扩展无心跳响应。请检查 VPN 是否断开、扩展是否退出，以及签名权限。")
+                                }
+                            }
+                        } catch {
+                            continuation.resume(returning: "VPN 扩展通信失败：\(error.localizedDescription)")
+                        }
                         return
                     }
                     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -71,11 +85,15 @@ final class PacketTunnelController: ObservableObject {
                         continuation.resume(returning: error)
                         return
                     }
-                    func number(_ key: String) -> UInt64 {
-                        (object[key] as? NSNumber)?.uint64Value ?? 0
+                    func number(_ key: String) -> String {
+                        guard let value = object[key] as? NSNumber else { return "不可用" }
+                        return String(value.uint64Value)
                     }
                     let text = """
-                    HEV 运行：\((object["engineRunning"] as? Bool == true) ? "是" : "否")
+                    扩展通信：正常
+                    统计状态：\(object["statisticsPartial"] as? Bool == true ? "部分数据（转发队列超时）" : "已返回")
+                    HEV 桥接运行：\((object["engineRunning"] as? Bool).map { $0 ? "是" : "否" } ?? "未知")
+                    HEV 原生统计：\(object["nativeStatsAvailable"] as? Bool == false ? "诊断版暂时停用" : "见下方")
                     进入引擎：\(number("packetsToEngine")) 包 / \(number("bytesToEngine")) 字节
                     离开引擎：\(number("packetsFromEngine")) 包 / \(number("bytesFromEngine")) 字节
                     桥接丢包：\(number("bridgeDroppedPackets")) 包
