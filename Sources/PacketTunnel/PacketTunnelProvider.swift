@@ -313,13 +313,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } else {
             do {
                 let upstream = try await forwardDoH(parsed.payload)
-                recordRuleHit("dohSuccess")
                 if !matches(question.name, in: allowedDomains), try containsBlockedAlias(upstream) {
                     recordRuleHit("cname")
                     dnsResponse = makeNXDomain(query: parsed.payload, questionEnd: question.endOffset)
                 } else {
                     dnsResponse = upstream
                 }
+                recordRuleHit("dohSuccess")
             } catch {
                 recordRuleHit("dohFailure")
                 // Fail closed for DNS: return SERVFAIL rather than leak a plaintext query.
