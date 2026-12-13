@@ -10,10 +10,31 @@ final class PacketTunnelController: ObservableObject {
 
     private var manager: NETunnelProviderManager?
 
+    // Re-signing can change both the app and extension bundle identifiers.
+    // Resolve the actual embedded packet-tunnel extension instead of assuming
+    // the identifier used by the unsigned Xcode project.
+    private var providerIdentifier: String? {
+        guard let plugins = Bundle.main.builtInPlugInsURL,
+              let urls = try? FileManager.default.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil) else { return nil }
+        let providers = urls.compactMap { url -> String? in
+            guard url.pathExtension == "appex", let bundle = Bundle(url: url),
+                  let extensionInfo = bundle.infoDictionary?["NSExtension"] as? [String: Any],
+                  extensionInfo["NSExtensionPointIdentifier"] as? String == "com.apple.networkextension.packet-tunnel" else { return nil }
+            return bundle.bundleIdentifier
+        }
+        return providers.count == 1 ? providers.first : nil
+    }
+
     func refresh() async {
         do {
+            guard let identifier = providerIdentifier else {
+                manager = nil
+                isConnected = false
+                status = "安装包缺少可识别的 Packet Tunnel 扩展，请检查签名或重装"
+                return
+            }
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-            manager = managers.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == "com.example.adguardios.PacketTunnel" }
+            manager = managers.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == identifier }
             guard let manager else {
                 status = "尚未配置 Packet Tunnel"
                 isConnected = false
@@ -30,9 +51,14 @@ final class PacketTunnelController: ObservableObject {
         isBusy = true
         defer { isBusy = false }
         do {
-            let target = manager ?? NETunnelProviderManager()
+            guard let identifier = providerIdentifier else {
+                status = "无法识别安装包内 VPN 扩展，未启动 VPN"
+                return
+            }
+            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+            let target = managers.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == identifier } ?? NETunnelProviderManager()
             let proto = NETunnelProviderProtocol()
-            proto.providerBundleIdentifier = "com.example.adguardios.PacketTunnel"
+            proto.providerBundleIdentifier = identifier
             proto.serverAddress = "AdGuard Local DNS Filter"
             proto.providerConfiguration = ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking), "experimentalNativeEngine": NSNumber(value: experimentalNativeEngine)]
             target.protocolConfiguration = proto
