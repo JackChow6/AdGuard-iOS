@@ -9,6 +9,36 @@ final class PacketTunnelController: ObservableObject {
     @Published private(set) var isBusy = false
 
     private var manager: NETunnelProviderManager?
+    private var statusObserver: AnyCancellable?
+
+    private func observeStatus() {
+        statusObserver?.cancel()
+        guard let connection = manager?.connection else { return }
+        statusObserver = NotificationCenter.default.publisher(for: .NEVPNStatusDidChange, object: connection)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.syncStatus() }
+            }
+        syncStatus()
+    }
+
+    private func syncStatus() {
+        guard let connection = manager?.connection else { return }
+        let state = connection.status
+        isConnected = state == .connected || state == .connecting || state == .reasserting
+        status = statusText(state)
+        if state == .disconnected || state == .invalid {
+            connection.fetchLastDisconnectError { [weak self] error in
+                guard let error = error as NSError? else { return }
+                let detail = "\(error.domain) / \(error.code)：\(error.localizedDescription)"
+                Task { @MainActor [weak self] in
+                    guard let self, self.manager?.connection === connection,
+                          connection.status == state else { return }
+                    self.status = self.statusText(state) + "；最近断开错误：" + detail
+                }
+            }
+        }
+    }
 
     // Re-signing can change both the app and extension bundle identifiers.
     // Resolve the actual embedded packet-tunnel extension instead of assuming
@@ -40,8 +70,7 @@ final class PacketTunnelController: ObservableObject {
                 isConnected = false
                 return
             }
-            isConnected = manager.connection.status == .connected || manager.connection.status == .connecting
-            status = statusText(manager.connection.status)
+            observeStatus()
         } catch {
             status = "读取 VPN 配置失败：\(error.localizedDescription)"
         }
@@ -67,9 +96,10 @@ final class PacketTunnelController: ObservableObject {
             try await target.saveToPreferences()
             try await target.loadFromPreferences()
             manager = target
+            observeStatus()
             try target.connection.startVPNTunnel(options: ["experimentalIPv4Blocking": NSNumber(value: experimentalIPv4Blocking), "experimentalNativeEngine": NSNumber(value: experimentalNativeEngine)])
             status = "正在请求启动 Packet Tunnel…"
-            await refresh()
+            syncStatus()
         } catch {
             status = "VPN 启动失败：\(error.localizedDescription)"
         }
@@ -82,6 +112,18 @@ final class PacketTunnelController: ObservableObject {
         }
         guard session.status == .connected else { return "VPN 尚未完成连接：\(statusText(session.status))" }
         return await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var completed = false
+            func finish(_ message: String) {
+                lock.lock()
+                guard !completed else { lock.unlock(); return }
+                completed = true
+                lock.unlock()
+                continuation.resume(returning: message)
+            }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 6) {
+                finish("VPN 扩展通信超时（6 秒）；尚未确认拦截运行。")
+            }
             let payload = (try? JSONSerialization.data(withJSONObject: ["command": "stats"])) ?? Data()
             do {
                 try session.sendProviderMessage(payload) { data in
@@ -93,22 +135,28 @@ final class PacketTunnelController: ObservableObject {
                                 if let response,
                                    let object = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
                                    object["alive"] as? Bool == true {
-                                    continuation.resume(returning: "VPN 扩展仍在运行，但统计请求失败。请关闭全局转发后重试。")
+                                    finish("VPN 扩展仍在运行，但统计请求失败。请关闭全局转发后重试。")
                                 } else {
-                                    continuation.resume(returning: "VPN 扩展无心跳响应。请检查 VPN 是否断开、扩展是否退出，以及签名权限。")
+                                    session.fetchLastDisconnectError { error in
+                                        if let e = error as NSError? {
+                                            finish("VPN 扩展无心跳；最近断开错误：\(e.domain) / \(e.code)：\(e.localizedDescription)")
+                                        } else {
+                                            finish("VPN 扩展无心跳；系统未提供断开错误。当前连接状态：\(session.status.rawValue)。不能确认拦截运行。")
+                                        }
+                                    }
                                 }
                             }
                         } catch {
-                            continuation.resume(returning: "VPN 扩展通信失败：\(error.localizedDescription)")
+                            finish("VPN 扩展通信失败：\(error.localizedDescription)")
                         }
                         return
                     }
                     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                        continuation.resume(returning: "VPN 扩展返回的统计数据格式无效")
+                        finish("VPN 扩展返回的统计数据格式无效")
                         return
                     }
                     if let error = object["error"] as? String {
-                        continuation.resume(returning: error)
+                        finish(error)
                         return
                     }
                     func number(_ key: String) -> String {
@@ -146,10 +194,10 @@ final class PacketTunnelController: ObservableObject {
                     SOCKS5 TCP 拒绝：\(number("blockedTCPPorts")) 次
                     SOCKS5 UDP 拒绝：\(number("blockedUDPPorts")) 次
                     """
-                    continuation.resume(returning: text)
+                    finish(text)
                 }
             } catch {
-                continuation.resume(returning: "读取统计失败：\(error.localizedDescription)")
+                finish("读取统计失败：\(error.localizedDescription)")
             }
         }
     }
