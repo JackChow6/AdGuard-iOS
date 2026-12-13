@@ -14,7 +14,7 @@ struct ContentView: View {
     @State private var experimentalNativeEngine = false
     @State private var dnsTestDomain = ""
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
-    @State private var trafficStatsText = "启动实验性全局 VPN 后可读取隧道流量统计"
+    @State private var trafficStatsText = "启动 VPN 后可读取拦截统计"
     @State private var isDNSLoading = false
     @StateObject private var systemDNS = SystemDNSSettings()
     @StateObject private var packetTunnel = PacketTunnelController()
@@ -121,9 +121,9 @@ struct ContentView: View {
                         .disabled(packetTunnel.isConnected || packetTunnel.isBusy || isProtectionBusy)
                     Text("仅用于测试，默认关闭。可能导致网络中断，出现异常请立即停止 VPN。可与实验性 IPv4 地址拦截同时启用。")
                         .font(.caption).foregroundStyle(.secondary)
-                    Toggle("实验性 IPv4 拦截", isOn: $experimentalIPv4Blocking)
+                    Toggle("原始 IPv4 拦截（实验性）", isOn: $experimentalIPv4Blocking)
                         .disabled(packetTunnel.isConnected || packetTunnel.isBusy || isProtectionBusy)
-                    Text("默认关闭。开启后，下次启动 VPN 时尝试拦截原 APK 中的 IPv4 地址形式规则。原版匹配语义尚未确认，可能影响部分连接；如有异常，请停止 VPN 并关闭此选项。")
+                    Text("关闭全局转发、仅开启此项时，VPN 只接管原 APK 列出的 IPv4 目标地址，不接管系统 DNS，不启动 HEV。两项同时开启则测试全局转发及 IPv4 拦截。原版匹配语义尚未确认；异常时请停止 VPN。")
                         .font(.caption).foregroundStyle(.secondary)
                     Label(packetTunnel.status,
                           systemImage: packetTunnel.isConnected ? "lock.shield.fill" : "network")
@@ -152,7 +152,7 @@ struct ContentView: View {
                         .font(.caption2).foregroundStyle(.secondary)
                 }
 
-                Section("VPN 流量统计（实验性全局模式）") {
+                Section("VPN 拦截与流量统计") {
                     Button("刷新隧道统计") {
                         Task { trafficStatsText = await packetTunnel.fetchTrafficStats() }
                     }
@@ -160,9 +160,9 @@ struct ContentView: View {
                     Text(trafficStatsText)
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
-                        .task(id: packetTunnel.isConnected && experimentalNativeEngine) {
-                            guard packetTunnel.isConnected && experimentalNativeEngine else {
-                                trafficStatsText = "启动实验性全局 VPN 后可读取隧道流量统计"
+                        .task(id: packetTunnel.isConnected) {
+                            guard packetTunnel.isConnected else {
+                                trafficStatsText = "启动 VPN 后可读取拦截统计"
                                 return
                             }
                             while !Task.isCancelled {
@@ -174,7 +174,7 @@ struct ContentView: View {
                                 }
                             }
                         }
-                    Text("统计每 3 秒自动刷新，包含 PacketFlow 桥接收发、桥接丢包及 HEV 引擎计数；不代表规则命中拦截数。")
+                    Text("统计每 3 秒自动刷新。IPv4 拦截计数为实际匹配的数据包数量，不是独立连接数量；HEV 未启用时其统计不可用。")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
 
