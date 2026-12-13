@@ -16,6 +16,8 @@ struct ContentView: View {
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
     @State private var trafficStatsText = "启动 VPN 后可读取拦截统计"
     @State private var isDNSLoading = false
+    @State private var probeRunning = false
+    @State private var probeResult = "用于确认 VPN 扩展是否实际收发数据包"
     @StateObject private var systemDNS = SystemDNSSettings()
     @StateObject private var packetTunnel = PacketTunnelController()
     @Environment(\.scenePhase) private var scenePhase
@@ -153,6 +155,15 @@ struct ContentView: View {
                 }
 
                 Section("VPN 拦截与流量统计") {
+                    Button(probeRunning ? "正在探测…" : "验证 VPN 实际收发") {
+                        Task {
+                            probeRunning = true
+                            probeResult = await packetTunnel.probePacketFlow()
+                            probeRunning = false
+                        }
+                    }
+                    .disabled(probeRunning || !packetTunnel.isConnected)
+                    Text(probeResult).font(.caption.monospaced()).textSelection(.enabled)
                     Button("刷新隧道统计") {
                         Task { trafficStatsText = await packetTunnel.fetchTrafficStats() }
                     }
