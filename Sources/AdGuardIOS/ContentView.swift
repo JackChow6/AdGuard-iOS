@@ -17,6 +17,8 @@ struct ContentView: View {
     @State private var dnsMessage = "输入域名可测试本地拦截与 DoH 查询"
     @State private var trafficStatsText = "启动 VPN 后可读取拦截统计"
     @State private var isDNSLoading = false
+    @State private var upstreamTestRunning = false
+    @State private var upstreamTestResult = "停止 VPN 后检查主程序能否访问加密 DNS"
     @State private var probeRunning = false
     @State private var probeResult = "用于确认 VPN 扩展是否实际收发数据包"
     @StateObject private var systemDNS = SystemDNSSettings()
@@ -202,6 +204,20 @@ struct ContentView: View {
                         .font(.caption2).foregroundStyle(.secondary)
                 }
 
+                Section("加密 DNS 连通性对照") {
+                    Button(upstreamTestRunning ? "正在检测…" : "测试主程序 DNS 上游") {
+                        Task {
+                            upstreamTestRunning = true
+                            upstreamTestResult = await Self.testUpstreams()
+                            upstreamTestRunning = false
+                        }
+                    }
+                    .disabled(upstreamTestRunning || packetTunnel.isConnected || packetTunnel.isBusy)
+                    Text(upstreamTestResult).font(.caption.monospaced()).textSelection(.enabled)
+                    Text("请先停止 VPN。仅发送 example.com 的固定测试请求，不改变系统 DNS 或过滤规则。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
                 Section("DNS 防护测试（应用内）") {
                     TextField("输入域名，例如 example.com", text: $dnsTestDomain)
                         .textInputAutocapitalization(.never)
@@ -314,6 +330,53 @@ struct ContentView: View {
             }
         } catch {
             dnsMessage = "DNS 检测失败：\(error.localizedDescription)"
+        }
+    }
+
+    nonisolated private static func testUpstreams() async -> String {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 6
+        config.timeoutIntervalForResource = 8
+        config.waitsForConnectivity = false
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let query = Data([0x41, 0x47, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+                          7, 101, 120, 97, 109, 112, 108, 101,
+                          3, 99, 111, 109, 0, 0, 1, 0, 1])
+        let endpoints = ["https://1.1.1.1/dns-query",
+                         "https://1.0.0.1/dns-query",
+                         "https://cloudflare-dns.com/dns-query",
+                         "https://dns.google/dns-query",
+                         "https://unfiltered.adguard-dns.com/dns-query"]
+        return await withTaskGroup(of: (Int, String).self) { group in
+            for (index, endpoint) in endpoints.enumerated() {
+                group.addTask {
+                    guard let url = URL(string: endpoint) else { return (index, "无效地址") }
+                    var request = URLRequest(url: url)
+                    request.httpMethod = "POST"
+                    request.httpBody = query
+                    request.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
+                    request.setValue("application/dns-message", forHTTPHeaderField: "Accept")
+                    do {
+                        let (data, response) = try await session.data(for: request)
+                        guard let http = response as? HTTPURLResponse,
+                              http.statusCode == 200, http.url == url,
+                              http.mimeType?.lowercased() == "application/dns-message",
+                              data.count >= 12, data[0] == query[0], data[1] == query[1],
+                              data[2] & 0x80 != 0, data[3] & 0x0f == 0,
+                              data[6] != 0 || data[7] != 0 else {
+                            return (index, endpoint + "：无有效应答")
+                        }
+                        return (index, endpoint + "：成功")
+                    } catch {
+                        let e = error as NSError
+                        return (index, endpoint + "：" + e.domain + "/" + String(e.code) + " " + e.localizedDescription)
+                    }
+                }
+            }
+            var results: [(Int, String)] = []
+            for await result in group { results.append(result) }
+            return results.sorted { $0.0 < $1.0 }.map { $0.1 }.joined(separator: "\n")
         }
     }
 
