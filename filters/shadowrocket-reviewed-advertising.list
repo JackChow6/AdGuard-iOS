@@ -1,0 +1,9 @@
+# Original APK: manually reviewed advertising subset only (8 rules)
+DOMAIN-SUFFIX,sdkconfig.ad.xiaomi.com
+DOMAIN-SUFFIX,ad.12306.cn
+DOMAIN-SUFFIX,adtrack.ucweb.com
+DOMAIN-SUFFIX,api.ad.xiaomi.com
+DOMAIN-SUFFIX,rta.pangolin-sdk-toutiao.com
+DOMAIN-SUFFIX,ug.pangolin-dsp-toutiao.com
+DOMAIN-SUFFIX,www.pangolin-dsp-toutiao-b.com
+DOMAIN-SUFFIX,www.pangolin-dsp-toutiao.com
