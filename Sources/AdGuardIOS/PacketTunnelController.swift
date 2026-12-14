@@ -113,9 +113,7 @@ final class PacketTunnelController: ObservableObject {
         }
         guard session.status == .connected else { return "VPN 尚未完成连接：\(statusText(session.status))" }
         let config = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
-        let selective = (config?["experimentalIPv4Blocking"] as? NSNumber)?.boolValue == true &&
-            (config?["experimentalNativeEngine"] as? NSNumber)?.boolValue != true &&
-            (config?["dnsFilteringEnabled"] as? NSNumber)?.boolValue != true
+        let selective = (config?["experimentalNativeEngine"] as? NSNumber)?.boolValue != true
         if selective {
             // The local data-plane probe is the verified statistics path on
             // devices where provider messages return nil. Do not require IPC.
@@ -125,7 +123,7 @@ final class PacketTunnelController: ObservableObject {
         guard !result.valid, !Task.isCancelled, manager?.connection === session,
               session.status == .connected else { return result.text }
         let probe = await Self.runLocalProbe()
-        return probe + "\n\n系统消息接口：未取得统计，HEV 详细计数不可用。\n" + result.text
+        return probe + "\n\n系统消息接口：未取得统计，HEV 详细计数不可用。"
     }
 
     private func fetchProviderTrafficStats(_ session: NETunnelProviderSession) async -> (text: String, valid: Bool) {
