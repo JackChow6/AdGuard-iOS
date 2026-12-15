@@ -1,0 +1,45 @@
+name: StockAssistant Pro Android APK
+on:
+  push:
+    branches: [stock-assistant]
+    paths: [StockAssistantPro_v0.4_source.zip]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract source
+        run: |
+          echo 'b2c8b9e14f34d68f2edb0fc31dea73a7c6c5c940db8d35f7ff084f22eb84ee5c  StockAssistantPro_v0.4_source.zip' | sha256sum -c -
+          unzip -q StockAssistantPro_v0.4_source.zip -d "$RUNNER_TEMP/stock"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Pure Java tests
+        run: |
+          cd "$RUNNER_TEMP/stock/StockAssistantPro"
+          mkdir -p /tmp/stocktests
+          javac -d /tmp/stocktests app/src/main/java/cn/stockassistant/pro/{Rules,Signals,Paper,Entry,Backtest,Phase4}.java tests/*.java
+          java -ea -cp /tmp/stocktests RulesTest
+          java -ea -cp /tmp/stocktests cn.stockassistant.pro.Phase2Test
+          java -ea -cp /tmp/stocktests cn.stockassistant.pro.Phase3Test
+          java -ea -cp /tmp/stocktests cn.stockassistant.pro.Phase4Test
+      - name: Compile debug APK
+        run: |
+          cd "$RUNNER_TEMP/stock/StockAssistantPro"
+          gradle :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StockAssistantPro-v0.4-debug
+          path: ${{ runner.temp }}/stock/StockAssistantPro/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
