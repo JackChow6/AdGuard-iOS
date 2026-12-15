@@ -8,6 +8,7 @@ on:
       - 'stock-research/v10_microstructure_audit.py'
       - 'stock-research/v102_seal_coverage.py'
       - 'stock-research/v103_auction_pilot.py'
+      - 'stock-research/v104_auction_confirm.py'
       - '.github/workflows/stock-flow-coverage.yml'
   workflow_dispatch:
 permissions:
@@ -30,6 +31,7 @@ jobs:
           python stock-research/v10_microstructure_audit.py --selftest
           python stock-research/v102_seal_coverage.py --selftest
           python stock-research/v103_auction_pilot.py --selftest
+          python stock-research/v104_auction_confirm.py --selftest
       - name: Restore sample and calendar
         uses: actions/download-artifact@v4
         with:
@@ -44,7 +46,9 @@ jobs:
           path: stock-holdout/
           github-token: ${{ github.token }}
           run-id: 49586976669
-      - name: Auction and prior seal factor study
+      - name: Install public minute data client
+        run: python -m pip install baostock
+      - name: Auction and completed early-bar confirmation
         env:
           KLINE_API_KEY: ${{ secrets.KLINE_API_KEY || 'kline_9c9a2831a292f1dd' }}
         run: |
@@ -53,8 +57,9 @@ jobs:
             exit 0
           fi
           echo "::add-mask::$KLINE_API_KEY"
-          python -u stock-research/v103_auction_pilot.py
+          python -u stock-research/v104_auction_confirm.py
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            python -u stock-research/v103_auction_pilot.py
             python -u stock-research/v102_seal_coverage.py
             python -u stock-research/v10_microstructure_audit.py
             python -u stock-research/v063_recent_flow_study.py
@@ -92,5 +97,12 @@ jobs:
         with:
           name: stock-auction-pilot-report
           path: stock-auction-pilot/
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-auction-confirm-report
+          path: stock-auction-confirm/
           if-no-files-found: warn
           retention-days: 30
