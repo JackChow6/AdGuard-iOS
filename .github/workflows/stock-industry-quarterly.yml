@@ -1,0 +1,41 @@
+name: StockAssistant V0.8.2b quarterly industry peer study
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v082b_industry_quarterly.py'
+      - '.github/workflows/stock-industry-quarterly.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  study:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install data client
+        run: pip install baostock
+      - name: Unit tests
+        run: python stock-research/v082b_industry_quarterly.py --selftest
+      - name: Restore historical prices
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - name: Check dated industry snapshots and study peers
+        run: python -u stock-research/v082b_industry_quarterly.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-industry-quarterly-report
+          path: stock-industry-quarterly/
+          if-no-files-found: warn
+          retention-days: 14
