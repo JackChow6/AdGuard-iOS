@@ -1,0 +1,37 @@
+name: StockAssistant V0.7.2 board continuation holding
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v072_limit_hold.py'
+      - '.github/workflows/stock-limit-hold.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  study:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Unit tests
+        run: python stock-research/v072_limit_hold.py --selftest
+      - name: Restore historical prices
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - name: Compare holding and net return ranking
+        run: python -u stock-research/v072_limit_hold.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock-limit-hold-report
+          path: stock-limit-hold/
+          retention-days: 14
