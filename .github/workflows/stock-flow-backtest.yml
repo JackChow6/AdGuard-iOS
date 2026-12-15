@@ -1,0 +1,47 @@
+name: StockAssistant V0.7 money flow backtest
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/flow_backtest_v07.py'
+      - '.github/workflows/stock-flow-backtest.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  research:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - name: Install public data and research dependencies
+        run: python -m pip install akshare 'pandas<3' 'numpy<3'
+      - name: Compile research script
+        run: python -m py_compile stock-research/flow_backtest_v07.py
+      - name: Collect daily order flow and run exploratory backtest
+        run: timeout 3500 python -u stock-research/flow_backtest_v07.py
+      - name: Summarize data coverage
+        if: always()
+        run: |
+          if [ -f flow-results/quality.json ]; then
+            cat flow-results/quality.json
+            cat flow-results/quality.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-flow-v07-results
+          path: flow-results/
+          if-no-files-found: warn
+          retention-days: 30
