@@ -19,8 +19,8 @@ def collect(code):
     market,symbol=code.split(".")
     for i in range(2):
         try:
-            f=ak.stock_individual_fund_flow(stock=symbol,market=market)
-            if not set(cols).issubset(f.columns): raise ValueError("missing documented flow columns")
+            f=ak.stock_fund_flow_individual_hist_em(symbol=symbol,market=market)
+            if not set(cols).issubset(f.columns): raise ValueError("missing documented flow columns: "+repr(list(f.columns)))
             f=f[list(cols)].rename(columns=cols)
             f["date"]=pd.to_datetime(f.date,errors="raise").dt.strftime("%Y-%m-%d")
             for k in cols.values():
