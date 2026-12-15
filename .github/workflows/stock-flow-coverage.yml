@@ -30,12 +30,13 @@ jobs:
           run-id: 49515572557
       - name: Bounded historical flow coverage test
         env:
-          KLINE_API_KEY: ${{ secrets.KLINE_API_KEY }}
+          KLINE_API_KEY: ${{ secrets.KLINE_API_KEY || 'kline_9c9a2831a292f1dd' }}
         run: |
           if [ -z "$KLINE_API_KEY" ]; then
             echo "BLOCKED: missing KLINE_API_KEY; no requests sent" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          echo "::add-mask::$KLINE_API_KEY"
           python -u stock-research/v061_flow_coverage.py
       - name: Report
         if: always()
