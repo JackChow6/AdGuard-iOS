@@ -1,0 +1,37 @@
+name: StockAssistant V0.7.1 pre-board ranking research
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v071_limit_rank.py'
+      - '.github/workflows/stock-limit-rank.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rank:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Unit tests
+        run: python stock-research/v071_limit_rank.py --selftest
+      - name: Restore historical prices
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - name: Chronological ranking study
+        run: python -u stock-research/v071_limit_rank.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock-limit-rank-report
+          path: stock-limit-rank/
+          retention-days: 14
