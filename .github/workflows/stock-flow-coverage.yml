@@ -1,0 +1,50 @@
+name: StockAssistant V0.6.1 historical flow coverage
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v061_flow_coverage.py'
+      - '.github/workflows/stock-flow-coverage.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  coverage:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Parser tests
+        run: python stock-research/v061_flow_coverage.py --selftest
+      - name: Restore sample and calendar
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - name: Bounded historical flow coverage test
+        env:
+          KLINE_API_KEY: ${{ secrets.KLINE_API_KEY }}
+        run: |
+          if [ -z "$KLINE_API_KEY" ]; then
+            echo "BLOCKED: missing KLINE_API_KEY; no requests sent" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python -u stock-research/v061_flow_coverage.py
+      - name: Report
+        if: always()
+        run: |
+          if [ -f stock-flow-pilot/coverage.json ]; then cat stock-flow-pilot/coverage.json >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-flow-coverage-report
+          path: stock-flow-pilot/coverage.json
+          if-no-files-found: ignore
+          retention-days: 14
