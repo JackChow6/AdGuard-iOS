@@ -1,0 +1,33 @@
+name: StockAssistant V0.6 capital flow checks
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v06_capital_flow.py'
+      - '.github/workflows/stock-capital-flow.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Research rule checks
+        run: python stock-research/v06_capital_flow.py selftest
+      - name: Optional historical endpoint coverage probe
+        env:
+          KLINE_API_KEY: ${{ secrets.KLINE_API_KEY }}
+        run: |
+          if [ -z "$KLINE_API_KEY" ]; then
+            echo "Historical API probe skipped: secret not configured"
+            exit 0
+          fi
+          for day in 2025-06-03 2026-06-02 2026-12-14; do
+            python stock-research/v06_capital_flow.py probe 600519 "$day" || echo "Missing verified flow for $day"
+          done
