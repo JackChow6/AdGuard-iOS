@@ -1,0 +1,21 @@
+name: StockAssistant V0.9.1 research acceptance tests
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v091_acceptance.py'
+      - '.github/workflows/stock-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python stock-research/v091_acceptance.py --selftest
