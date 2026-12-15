@@ -1,0 +1,34 @@
+name: StockAssistant V0.8.5 three-board precursor research
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v085_chain_precursors.py'
+      - '.github/workflows/stock-chain-precursors.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  study:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python stock-research/v085_chain_precursors.py --selftest
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - run: python -u stock-research/v085_chain_precursors.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock-chain-precursors-report
+          path: stock-chain-precursors/
+          retention-days: 14
