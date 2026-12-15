@@ -21,6 +21,12 @@ public final class LeaderWatchActivity extends Activity {
     private EditText key,date;
     private TextView output,status;
     private Button refresh;
+    private CheckBox auto;
+    private boolean foreground=false, busy=false;
+    private final Runnable tick=new Runnable(){public void run(){if(foreground&&!destroyed&&auto.isChecked()){if(!busy&&today().equals(date.getText().toString().trim())&&inMarketWindow())load();else if(!busy)status.setText("自动刷新暂停：仅当日、工作日交易时段；不含节假日识别");ui.postDelayed(this,60000);}}};
+    private static String today(){SimpleDateFormat f=new SimpleDateFormat("yyyyMMdd",Locale.US);f.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));return f.format(new Date());}
+    private static boolean inMarketWindow(){Calendar c=Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"));int day=c.get(Calendar.DAY_OF_WEEK),m=c.get(Calendar.HOUR_OF_DAY)*60+c.get(Calendar.MINUTE);return day>=Calendar.MONDAY&&day<=Calendar.FRIDAY&&((m>=565&&m<=690)||(m>=780&&m<=905));}
+    private static String requestClock(){SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.US);f.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));return f.format(new Date())+" 北京时间";}
     private volatile boolean destroyed=false;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -28,7 +34,7 @@ public final class LeaderWatchActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         int p=(int)(16*getResources().getDisplayMetrics().density);
         root.setPadding(p,p,p,p);
-        TextView title=new TextView(this);title.setText("龙头观察 V1.1");title.setTextSize(24);root.addView(title);
+        TextView title=new TextView(this);title.setText("龙头观察 V1.1.1");title.setTextSize(24);root.addView(title);
         TextView disclaimer=new TextView(this);
         disclaimer.setText("只读研究工具 · 非交易信号\n历史涨停池为收盘数据；当日盘中快照可能变化。");
         root.addView(disclaimer);
@@ -40,7 +46,9 @@ public final class LeaderWatchActivity extends Activity {
         SimpleDateFormat fmt=new SimpleDateFormat("yyyyMMdd",Locale.US);
         fmt.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));date.setText(fmt.format(new Date()));root.addView(date);
         refresh=new Button(this);refresh.setText("查询涨停池 / 连板天梯");root.addView(refresh);
+        auto=new CheckBox(this);auto.setText("交易时段每60秒刷新（仅前台）");auto.setSaveEnabled(false);root.addView(auto);
         status=new TextView(this);root.addView(status);
+        auto.setOnCheckedChangeListener((button,checked)->{ui.removeCallbacks(tick);if(checked&&foreground)ui.post(tick);});
         ScrollView scroll=new ScrollView(this);output=new TextView(this);
         output.setTextSize(15);output.setTextIsSelectable(true);scroll.addView(output);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -48,9 +56,10 @@ public final class LeaderWatchActivity extends Activity {
         refresh.setOnClickListener(v->load());
     }
     private void load() {
+        if(busy||destroyed||!foreground)return;
         final String token=key.getText().toString().trim(), day=date.getText().toString().trim();
         if(token.isEmpty()||!validDate(day)){status.setText("请输入密钥及有效日期");return;}
-        refresh.setEnabled(false);output.setText("");status.setText("查询中…");
+        busy=true;refresh.setEnabled(false);output.setText("");status.setText("查询中…");
         worker.execute(()->{
             String result;
             try{
@@ -58,8 +67,8 @@ public final class LeaderWatchActivity extends Activity {
                 JSONObject ladder=request("lianban",day,token);
                 result=render(pool,ladder,day);
             }catch(Exception ex){result="查询失败："+(ex instanceof IOException?ex.getMessage():"响应格式或日期校验失败");}
-            final String msg=result;
-            ui.post(()->{if(!destroyed){output.setText(msg);status.setText("查询结束；请求时间不代表行情时间");refresh.setEnabled(true);}});
+            final String msg=result, received=requestClock();
+            ui.post(()->{if(!destroyed){busy=false;refresh.setEnabled(true);if(foreground&&day.equals(date.getText().toString().trim())&&token.equals(key.getText().toString().trim())){output.setText(msg);status.setText("请求结束："+received+"；非行情更新时间");}else{output.setText("");status.setText("查询条件或页面状态已改变，请重新刷新");}}});
         });
     }
     static boolean validDate(String d){
@@ -115,5 +124,7 @@ public final class LeaderWatchActivity extends Activity {
         for(int i=0;i<b.length();i++){JSONObject r=b.getJSONObject(i);s.append(field(r,"code")).append(" ").append(field(r,"name")).append("  ").append(field(r,"lianban")).append("板\n");}
         return s.toString();
     }
+    @Override protected void onStart(){super.onStart();foreground=true;if(auto!=null&&auto.isChecked()){ui.removeCallbacks(tick);ui.post(tick);}}
+    @Override protected void onStop(){foreground=false;ui.removeCallbacks(tick);super.onStop();}
     @Override protected void onDestroy(){destroyed=true;worker.shutdownNow();ui.removeCallbacksAndMessages(null);super.onDestroy();}
 }
