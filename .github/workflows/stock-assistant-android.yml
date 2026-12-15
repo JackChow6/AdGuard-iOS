@@ -1,8 +1,8 @@
-name: StockAssistant Pro Android APK
+name: StockAssistant V1.1 observation Android APK
 on:
   push:
     branches: [stock-assistant]
-    paths: [StockAssistantPro_v0.4_source.zip, .github/workflows/stock-assistant-android.yml]
+    paths: [StockAssistantPro_v0.4_source.zip, 'stock-android-overlay/**', .github/workflows/stock-assistant-android.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +16,8 @@ jobs:
         run: |
           echo 'b2c8b9e14f34d68f2edb0fc31dea73a7c6c5c940db8d35f7ff084f22eb84ee5c  StockAssistantPro_v0.4_source.zip' | sha256sum -c -
           unzip -q StockAssistantPro_v0.4_source.zip -d "$RUNNER_TEMP/stock"
+      - name: Apply leader observation overlay
+        run: python3 stock-android-overlay/apply_overlay.py "$RUNNER_TEMP/stock/StockAssistantPro"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -50,6 +52,6 @@ jobs:
           gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: StockAssistantPro-v0.4-debug
+          name: StockAssistantPro-v1.1-observation-debug
           path: ${{ runner.temp }}/stock/StockAssistantPro/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
