@@ -1,0 +1,37 @@
+name: StockAssistant V0.8.4 early entry study
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v084_early_entry.py'
+      - '.github/workflows/stock-early-entry.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  study:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install baostock
+      - run: python stock-research/v084_early_entry.py --selftest
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - run: python -u stock-research/v084_early_entry.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-early-entry-report
+          path: stock-minute-entry-v084/
+          if-no-files-found: warn
+          retention-days: 14
