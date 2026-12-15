@@ -1,0 +1,41 @@
+name: StockAssistant V0.8 intraday opening pilot
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v08_intraday_pilot.py'
+      - '.github/workflows/stock-intraday-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  study:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install data client
+        run: pip install baostock
+      - name: Unit tests
+        run: python stock-research/v08_intraday_pilot.py --selftest
+      - name: Restore historical prices
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - name: Five-minute first-board opening study
+        run: python -u stock-research/v08_intraday_pilot.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-intraday-pilot-report
+          path: stock-intraday-pilot/summary.json
+          if-no-files-found: warn
+          retention-days: 14
