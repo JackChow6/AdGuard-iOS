@@ -1,0 +1,37 @@
+name: StockAssistant historical research data
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/collect_public_history.py'
+      - '.github/workflows/stock-history-research.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public data client
+        run: python -m pip install baostock
+      - name: Collect historical universe and raw daily prices
+        run: timeout 720 python -u stock-research/collect_public_history.py
+      - name: Collection coverage
+        if: always()
+        run: |
+          if [ -f stock-history/coverage.json ]; then
+            cat stock-history/coverage.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          if-no-files-found: warn
+          retention-days: 7
