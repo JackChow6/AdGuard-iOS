@@ -1,9 +1,10 @@
-name: StockAssistant V0.6.1 historical flow coverage
+name: StockAssistant V0.6.3 recent capital flow study
 on:
   push:
     branches: [stock-assistant]
     paths:
       - 'stock-research/v061_flow_coverage.py'
+      - 'stock-research/v063_recent_flow_study.py'
       - '.github/workflows/stock-flow-coverage.yml'
   workflow_dispatch:
 permissions:
@@ -13,14 +14,16 @@ jobs:
   coverage:
     if: github.ref == 'refs/heads/stock-assistant'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - name: Parser tests
-        run: python stock-research/v061_flow_coverage.py --selftest
+        run: |
+          python stock-research/v061_flow_coverage.py --selftest
+          python stock-research/v063_recent_flow_study.py --selftest
       - name: Restore sample and calendar
         uses: actions/download-artifact@v4
         with:
@@ -37,7 +40,7 @@ jobs:
             exit 0
           fi
           echo "::add-mask::$KLINE_API_KEY"
-          python -u stock-research/v061_flow_coverage.py
+          python -u stock-research/v063_recent_flow_study.py
       - name: Report
         if: always()
         run: |
@@ -45,7 +48,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: stock-flow-coverage-report
-          path: stock-flow-pilot/coverage.json
+          name: stock-recent-flow-study-report
+          path: |
+            stock-flow-pilot/coverage.json
+            stock-flow-pilot/factor_summary.json
+            stock-flow-pilot/factor_daily.csv
           if-no-files-found: ignore
           retention-days: 14
