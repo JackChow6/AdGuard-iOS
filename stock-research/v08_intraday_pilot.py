@@ -32,8 +32,10 @@ def simulate(rule,cur,nxt,after,b1,b2):
     rows=[b1[t] for t in TIMES];gap=rows[0]["o"]/cur["c"]-1
     if rule!="OPEN" and not 0<=gap<=.03:return "filtered_gap",None
     if rule=="GAP_AND_10MIN_CONFIRM" and not (rows[1]["c"]>=rows[0]["o"] and rows[1]["c"]>cur["c"]):return "filtered_confirmation",None
-    # At 09:40 first two completed bars known; enter at third bar open.
-    entry=rows[2] if rule=="GAP_AND_10MIN_CONFIRM" else rows[0]
+    # Opening gap filter enters only at 09:35 after first completed bar;
+    # 09:40 confirmation enters at third bar open. Never assume a known gap
+    # can be used to obtain the opening-auction price.
+    entry=rows[2] if rule=="GAP_AND_10MIN_CONFIRM" else rows[1] if rule=="GAP_0_TO_3" else rows[0]
     op=entry["o"]
     if entry["v"]<=0 or op>=nxt["up"]-.005 or op<=nxt["dn"]+.005:return "blocked_entry",None
     buy=min(nxt["up"],op*1.001)
