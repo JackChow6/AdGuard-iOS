@@ -1,0 +1,37 @@
+name: StockAssistant KLineAPI historical flow probe
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/probe_kline_flow.py'
+      - '.github/workflows/stock-kline-flow-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stock-kline-api
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe historical flow coverage (at most 15 requests)
+        env:
+          KLINE_API_KEY: ${{ secrets.KLINE_API_KEY }}
+        run: python3 -u stock-research/probe_kline_flow.py
+      - name: Summarize coverage
+        if: always()
+        run: |
+          if [ -f kline-flow-probe/coverage.json ]; then
+            cat kline-flow-probe/coverage.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kline-flow-coverage
+          path: kline-flow-probe/coverage.json
+          if-no-files-found: warn
+          retention-days: 7
