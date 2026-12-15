@@ -1,0 +1,47 @@
+name: StockAssistant V0.9 disjoint stock validation
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v09_disjoint_holdout.py'
+      - '.github/workflows/stock-disjoint-holdout.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  holdout:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install baostock
+      - run: python stock-research/v09_disjoint_holdout.py --selftest
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - name: Collect previously unused stocks
+        run: timeout 3900 python -u stock-research/v09_disjoint_holdout.py --collect
+      - name: Evaluate frozen ranks
+        run: python -u stock-research/v09_disjoint_holdout.py --evaluate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-disjoint-holdout-data
+          path: stock-holdout/
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-disjoint-holdout-report
+          path: stock-holdout-report/
+          if-no-files-found: warn
+          retention-days: 30
