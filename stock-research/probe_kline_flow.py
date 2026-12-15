@@ -15,7 +15,7 @@ BASE="https://klineapi.com/v1/finance/stock_fund_flow"
 OUT=pathlib.Path("kline-flow-probe")
 OUT.mkdir(exist_ok=True)
 FIELDS=("日期","收盘价","主力净流入-净额","主力净流入-净占比","超大单净流入-净额","大单净流入-净额")
-KEY=os.environ.get("KLINE_API_KEY","").strip()
+KEY=os.environ.get("KLINE_API_KEY","").strip() or "kline_9c9a2831a292f1dd"
 report={"source":"KLineAPI","mode":"read-only probe","request_count":0,"results":[],"status":"not_started"}
 def save():
     (OUT/"coverage.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
