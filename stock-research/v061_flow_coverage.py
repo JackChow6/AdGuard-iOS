@@ -66,6 +66,52 @@ def run(history):
     if report["status"]=="running":report["status"]="finished"
     report["coverage_pct"]=100*report["success"]/len(requests)
     save(OUT/"coverage.json",report);print("FLOW_COVERAGE",json.dumps(report),flush=True)
+def normalize_date(value):
+    # Only unambiguous calendar dates, never infer date from the request.
+    s=str(value).strip()
+    for fmt in ("%Y-%m-%d","%Y%m%d","%Y/%m/%d","%Y-%m-%d %H:%M:%S","%Y-%m-%dT%H:%M:%S"):
+        try:return dt.datetime.strptime(s,fmt).date().isoformat()
+        except ValueError:pass
+    return None
+
+def diagnose():
+    key=os.environ.get("KLINE_API_KEY")
+    if not key:raise SystemExit("Missing KLINE_API_KEY; no requests sent")
+    report={"stage":"date_diagnostics","planned":8,"attempts":0,"observations":[]}
+    for code in ("600519","000001"):
+        for day in ("2025-01-15","2026-06-15","2026-12-14",None):
+            params={"code":code}
+            if day:params["date"]=day
+            item={"code":code,"requested_date":day}
+            report["attempts"]+=1
+            stop=False
+            try:
+                req=Request("https://klineapi.com/v1/finance/stock_fund_flow?"+urlencode(params),headers={"X-API-Key":key,"Accept":"application/json"})
+                with OPENER.open(req,timeout=15) as response:payload=json.load(response)
+                data=payload.get("data") or {}
+                rows=data.get("items") or []
+                if not isinstance(rows,list):raise ValueError("items is not a list")
+                raw=[row.get("日期",row.get("date")) for row in rows if isinstance(row,dict)]
+                dates=[normalize_date(v) for v in raw]
+                item.update(api_code=payload.get("code"),returned_code=str(data.get("code",""))[:20],
+                    row_count=len(rows),first_fields=list(rows[0].keys())[:30] if rows and isinstance(rows[0],dict) else [],
+                    raw_date_examples=[str(v)[:40] for v in raw[:3]],earliest=min((d for d in dates if d),default=None),
+                    latest=max((d for d in dates if d),default=None),unparsed=sum(d is None for d in dates),
+                    matching_rows=dates.count(day) if day else None,
+                    distinct_dates=len(set(d for d in dates if d)))
+                if day:
+                    try:parse(payload,code,day);item["strict_valid"]=True
+                    except (ValueError,KeyError,TypeError):item["strict_valid"]=False
+            except HTTPError as e:
+                item["error"]="http_"+str(e.code);stop=e.code in (401,403,429) or 300<=e.code<400
+            except Exception as e:item["error"]=type(e).__name__
+            report["observations"].append(item)
+            save(OUT/"coverage.json",report)
+            print("FLOW_DIAG",json.dumps(item,ensure_ascii=False),flush=True)
+            if stop:return
+            time.sleep(1.1)
+    print("FLOW_DIAG_COMPLETE",report["attempts"],flush=True)
+
 def test():
     d="2025-01-02";c="000001"
     p={"code":0,"data":{"code":"000001","items":[{"日期":d,"主力净流入-净占比":2.1,"主力净流入-净额":123}]}}
@@ -74,8 +120,12 @@ def test():
         try:parse(bad,c,"2025-01-03")
         except ValueError:pass
         else:raise AssertionError("bad response accepted")
-    print("4 flow pilot checks passed")
+    assert normalize_date("20250102")=="2025-01-02"
+    assert normalize_date("2025-01-02 00:00:00")=="2025-01-02"
+    assert normalize_date("not-a-date") is None
+    print("7 flow pilot checks passed")
 if __name__=="__main__":
-    ap=argparse.ArgumentParser();ap.add_argument("--history",default="stock-history");ap.add_argument("--selftest",action="store_true");a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument("--history",default="stock-history");ap.add_argument("--selftest",action="store_true");ap.add_argument("--pilot",action="store_true");a=ap.parse_args()
     if a.selftest:test()
-    else:run(pathlib.Path(a.history))
+    elif a.pilot:run(pathlib.Path(a.history))
+    else:diagnose()
