@@ -1,0 +1,37 @@
+name: StockAssistant V0.8.1 limit-up sentiment cycle
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v081_limit_cycle.py'
+      - '.github/workflows/stock-limit-cycle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  study:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Unit tests
+        run: python stock-research/v081_limit_cycle.py --selftest
+      - name: Restore historical prices
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - name: Limit-up cycle study
+        run: python -u stock-research/v081_limit_cycle.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock-limit-cycle-report
+          path: stock-limit-cycle/
+          retention-days: 14
