@@ -6,6 +6,7 @@ on:
       - 'stock-research/v061_flow_coverage.py'
       - 'stock-research/v063_recent_flow_study.py'
       - 'stock-research/v10_microstructure_audit.py'
+      - 'stock-research/v102_seal_coverage.py'
       - '.github/workflows/stock-flow-coverage.yml'
   workflow_dispatch:
 permissions:
@@ -26,6 +27,7 @@ jobs:
           python stock-research/v061_flow_coverage.py --selftest
           python stock-research/v063_recent_flow_study.py --selftest
           python stock-research/v10_microstructure_audit.py --selftest
+          python stock-research/v102_seal_coverage.py --selftest
       - name: Restore sample and calendar
         uses: actions/download-artifact@v4
         with:
@@ -33,7 +35,14 @@ jobs:
           path: stock-history/
           github-token: ${{ github.token }}
           run-id: 49515572557
-      - name: Microstructure audit (flow study also on manual dispatch)
+      - name: Restore disjoint stock history
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-disjoint-holdout-data
+          path: stock-holdout/
+          github-token: ${{ github.token }}
+          run-id: 49586976669
+      - name: Recent seal coverage and factor study
         env:
           KLINE_API_KEY: ${{ secrets.KLINE_API_KEY || 'kline_9c9a2831a292f1dd' }}
         run: |
@@ -42,8 +51,9 @@ jobs:
             exit 0
           fi
           echo "::add-mask::$KLINE_API_KEY"
-          python -u stock-research/v10_microstructure_audit.py
+          python -u stock-research/v102_seal_coverage.py
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            python -u stock-research/v10_microstructure_audit.py
             python -u stock-research/v063_recent_flow_study.py
           fi
       - name: Report
@@ -65,5 +75,12 @@ jobs:
         with:
           name: stock-microstructure-audit-report
           path: stock-microstructure-audit/audit.json
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-seal-coverage-report
+          path: stock-seal-pilot/
           if-no-files-found: warn
           retention-days: 30
