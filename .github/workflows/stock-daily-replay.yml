@@ -1,0 +1,45 @@
+name: StockAssistant preliminary daily replay
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/replay_daily_preliminary.py'
+      - '.github/workflows/stock-daily-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - name: Validate data and replay fixed rules
+        run: python -u stock-research/replay_daily_preliminary.py
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f stock-replay-results/coverage.json ]; then cat stock-replay-results/coverage.json >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f stock-replay-results/summary.csv ]; then
+            echo '~~~csv' >> "$GITHUB_STEP_SUMMARY"
+            cat stock-replay-results/summary.csv >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-daily-replay-preliminary
+          path: stock-replay-results/
+          if-no-files-found: warn
+          retention-days: 30
