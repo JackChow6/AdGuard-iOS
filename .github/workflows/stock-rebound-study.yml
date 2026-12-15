@@ -1,0 +1,46 @@
+name: StockAssistant V0.9.2 rebound and second wave
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v092_rebound_study.py'
+      - '.github/workflows/stock-rebound-study.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  study:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python stock-research/v092_rebound_study.py --selftest
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-disjoint-holdout-data
+          path: stock-holdout/
+          github-token: ${{ github.token }}
+          run-id: 49586976669
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-disjoint-holdout-report
+          path: stock-holdout-report/
+          github-token: ${{ github.token }}
+          run-id: 49586976669
+      - run: python -u stock-research/v092_rebound_study.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock-rebound-study-report
+          path: stock-rebound-report/
+          retention-days: 30
