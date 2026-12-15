@@ -1,0 +1,37 @@
+name: StockAssistant V0.8.3 minute data audit
+on:
+  push:
+    branches: [stock-assistant]
+    paths:
+      - 'stock-research/v083_minute_audit.py'
+      - '.github/workflows/stock-minute-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install baostock
+      - run: python stock-research/v083_minute_audit.py --selftest
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - run: python -u stock-research/v083_minute_audit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-minute-audit-report
+          path: stock-minute-audit/
+          if-no-files-found: warn
+          retention-days: 14
