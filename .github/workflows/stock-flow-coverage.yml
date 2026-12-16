@@ -9,6 +9,7 @@ on:
       - 'stock-research/v102_seal_coverage.py'
       - 'stock-research/v103_auction_pilot.py'
       - 'stock-research/v104_auction_confirm.py'
+      - 'stock-research/v12_depth_audit.py'
       - '.github/workflows/stock-flow-coverage.yml'
   workflow_dispatch:
 permissions:
@@ -48,7 +49,7 @@ jobs:
           run-id: 49586976669
       - name: Install public minute data client
         run: python -m pip install baostock
-      - name: Auction and completed early-bar confirmation
+      - name: Depth and historical trade pagination audit
         env:
           KLINE_API_KEY: ${{ secrets.KLINE_API_KEY || 'kline_9c9a2831a292f1dd' }}
         run: |
@@ -57,8 +58,9 @@ jobs:
             exit 0
           fi
           echo "::add-mask::$KLINE_API_KEY"
-          python -u stock-research/v104_auction_confirm.py
+          python -u stock-research/v12_depth_audit.py
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            python -u stock-research/v104_auction_confirm.py
             python -u stock-research/v103_auction_pilot.py
             python -u stock-research/v102_seal_coverage.py
             python -u stock-research/v10_microstructure_audit.py
@@ -104,5 +106,12 @@ jobs:
         with:
           name: stock-auction-confirm-report
           path: stock-auction-confirm/
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-depth-audit-report
+          path: stock-depth-audit/
           if-no-files-found: warn
           retention-days: 30
