@@ -72,7 +72,7 @@ public final class StockDeskActivity extends Activity {
     LinearLayout card(String heading){LinearLayout l=col();l.setPadding(dp(14),dp(13),dp(14),dp(13));l.setBackground(bg(WHITE,12));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);body.addView(l,p);if(!heading.isEmpty()){l.addView(txt(heading,16,INK,true));space(l,10);}return l;}
     void small(LinearLayout l,String s){l.addView(txt(s,12,MUTED,false));}
     void empty(String head,String description,Runnable action,String label){LinearLayout l=card(head);l.addView(txt(description,14,MUTED,false));if(action!=null){space(l,12);l.addView(button(label,true,action));}}
-    void switchTab(String t){stopMonitor();serial++;loading=false;tab=t;render();if("market".equals(t)&&!token.isEmpty()&&(!day.equals(today())||!marketLoaded)){day=today();loadMarket();}}
+    void switchTab(String t){stopMonitor();serial++;loading=false;tab=t;render();if("market".equals(t)&&!token.isEmpty()&&(!day.equals(today())||!marketLoaded)){if(!day.equals(today())){day=today();resetMarket();}loadMarket();}}
     void render(){
         root=col();root.setBackgroundColor(BG);
         LinearLayout head=col();head.setBackgroundColor(BLUE);head.setPadding(dp(17),dp(15),dp(17),dp(13));
