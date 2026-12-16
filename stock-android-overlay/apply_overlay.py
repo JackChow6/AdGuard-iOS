@@ -9,6 +9,7 @@ shutil.copyfile(overlay/"LeaderResearch.java",src/"LeaderResearch.java")
 shutil.copyfile(overlay/"DepthResearch.java",src/"DepthResearch.java")
 shutil.copyfile(overlay/"DepthMonitor.java",src/"DepthMonitor.java")
 shutil.copyfile(overlay/"DeskPosition.java",src/"DeskPosition.java")
+shutil.copyfile(overlay/"MarketQuery.java",src/"MarketQuery.java")
 shutil.copyfile(overlay/"StockDeskActivity.java",src/"StockDeskActivity.java")
 manifest=app/"AndroidManifest.xml"
 ns="http://schemas.android.com/apk/res/android"
