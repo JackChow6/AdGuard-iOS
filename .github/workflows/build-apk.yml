@@ -1,7 +1,8 @@
-name: TG Quant Trader Android v1.3.5
+name: TG Quant Trader v1.3.5 fixed signing
 on:
   push:
-    branches: [tgquant-v1.3.5-android-build]
+    branches: [tgquant-v1.3.5-fixed-signing]
+    paths: [tgquant-signing-trigger.txt]
   workflow_dispatch:
 permissions:
   contents: read
@@ -91,13 +92,35 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
       - name: Build standalone APK with embedded Python
         run: gradle -p android :app:assembleDebug --stacktrace
-      - name: Verify APK signature
+      - name: Sign APK with permanent private certificate
+        shell: bash
+        env:
+          SIGNING_BUNDLE: ${{ secrets.TGQUANT_SIGNING_BUNDLE }}
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk TGQuantTrader-Android-v1.3.5.apk
-          sha256sum TGQuantTrader-Android-v1.3.5.apk
+          set -euo pipefail
+          umask 077
+          SIGN_DIR="$(mktemp -d)"
+          export SIGN_DIR
+          trap 'rm -rf "$SIGN_DIR"' EXIT
+          python - <<'PY'
+          import os, json, base64, pathlib
+          raw = os.environ.get("SIGNING_BUNDLE")
+          if not raw:
+              raise SystemExit("Missing TGQUANT_SIGNING_BUNDLE repository secret; do not use a temporary signing key.")
+          bundle = json.loads(raw)
+          root = pathlib.Path(os.environ["SIGN_DIR"])
+          (root / "key.p12").write_bytes(base64.b64decode(bundle["keystore_b64"], validate=True))
+          (root / "password").write_text(bundle["password"] + "\n", encoding="utf-8")
+          PY
+          unset SIGNING_BUNDLE
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" sign --ks "$SIGN_DIR/key.p12" --ks-type PKCS12 --ks-key-alias tgquant --ks-pass "file:$SIGN_DIR/password" --key-pass "file:$SIGN_DIR/password" --out TGQuantTrader-Android-v1.3.5-fixed.apk android/app/build/outputs/apk/debug/app-debug.apk
+          "$APKSIGNER" verify --verbose --print-certs TGQuantTrader-Android-v1.3.5-fixed.apk > "$SIGN_DIR/verify.txt"
+          cat "$SIGN_DIR/verify.txt"
+          grep -F 'Signer #1 certificate SHA-256 digest: 67a02596c037d10fd3315d6ae020b5fcef581ef30cb288a4285809f361205d88' "$SIGN_DIR/verify.txt"
+          sha256sum TGQuantTrader-Android-v1.3.5-fixed.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: TGQuantTrader-Android-v1.3.5
-          path: TGQuantTrader-Android-v1.3.5.apk
+          name: TGQuantTrader-Android-v1.3.5-fixed
+          path: TGQuantTrader-Android-v1.3.5-fixed.apk
           if-no-files-found: error
