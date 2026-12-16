@@ -34,7 +34,7 @@ public final class LeaderWatchActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         int p=(int)(16*getResources().getDisplayMetrics().density);
         root.setPadding(p,p,p,p);
-        TextView title=new TextView(this);title.setText("龙头观察 V1.1.2");title.setTextSize(24);root.addView(title);
+        TextView title=new TextView(this);title.setText("龙头观察 V1.1.3");title.setTextSize(24);root.addView(title);
         TextView disclaimer=new TextView(this);
         disclaimer.setText("只读研究工具 · 非交易信号\n历史涨停池为收盘数据；当日盘中快照可能变化。");
         root.addView(disclaimer);
@@ -104,6 +104,8 @@ public final class LeaderWatchActivity extends Activity {
     private String auctionReport(String token,String prev,String day)throws Exception{
         JSONArray pool=validated(request("limit_up",prev,token),prev);
         ArrayList<JSONObject> candidates=new ArrayList<>();
+        Map<String,Integer> industries=new HashMap<>();
+        for(int i=0;i<pool.length();i++){String k=field(pool.getJSONObject(i),"industry");if(!"缺失".equals(k))industries.put(k,industries.getOrDefault(k,0)+1);}
         for(int i=0;i<pool.length();i++){
             JSONObject r=pool.getJSONObject(i);String c=r.optString("code"),n=r.optString("name");
             // Prefix and name are preliminary checks, not authoritative ST or listing status.
@@ -122,9 +124,11 @@ public final class LeaderWatchActivity extends Activity {
                 if(!c.equals(v.optString("code"))||!day.equals(v.optString("date").replace("-","")))throw new JSONException("identity");
                 double open=number(v,"open"),amount=number(v,"amount"),vol=number(v,"vol"),gap=number(v,"change_pct"),pc=number(r,"price");
                 if(open<=0||amount<=0||vol<=0||pc<=0||Math.abs(gap-(open/pc-1)*100)>.15)throw new JSONException("numeric mismatch");
-                String tag="观察";
-                String first=r.optString("fbt","");
-                if(first.matches("[0-9]{2}:[0-9]{2}:[0-9]{2}")&&first.compareTo("13:00:00")>=0&&first.compareTo("15:00:00")<=0&&gap>=0&&gap<=3)tag="下午封板＋低溢价研究组";
+                String industry=field(r,"industry");
+                int peers=industries.containsKey(industry)?industries.get(industry)-1:-1;
+                Object b=r.opt("zbc");double breaks=b instanceof Number?((Number)b).doubleValue():Double.NaN;
+                LeaderResearch.Result score=LeaderResearch.assess(gap,r.optString("fbt",null),breaks,peers);
+                String tag=(score.cohort?"下午封板＋低溢价研究组":"普通观察")+"；条件匹配 "+score.matched+"/2；信息覆盖 "+score.available+"/"+score.total+"\n"+score.explanation;
                 rows.add(new String[]{Double.toString(gap),c+" "+field(r,"name")+"  "+String.format(Locale.US,"%+.2f%%",gap)+"  "+auctionBand(gap)+"\n竞价价 "+open+"  成交额原值 "+amount+"\n首次封板 "+field(r,"fbt")+"  炸板 "+field(r,"zbc")+"\n"+tag+"（非买入信号）\n"});
             }catch(IOException ex){invalid++;if("HTTP 401".equals(ex.getMessage())||"HTTP 403".equals(ex.getMessage())||"HTTP 429".equals(ex.getMessage())){stop="授权或频率限制，已停止";break;}}
             catch(Exception ex){invalid++;}
@@ -133,7 +137,7 @@ public final class LeaderWatchActivity extends Activity {
         rows.sort((a,b)->Double.compare(Double.parseDouble(b[0]),Double.parseDouble(a[0])));
         StringBuilder s=new StringBuilder("竞价观察 "+day+"\n参考涨停日 "+prev+"（相邻交易日由用户确认）\n主板代码/名称初筛 "+candidates.size()+"只；按代码抽取前15只，非全市场排行榜\n请求 "+attempts+"；有效 "+rows.size()+"；失败 "+invalid+"\n");
         if(!stop.isEmpty())s.append(stop).append("\n");
-        s.append("竞价发布时间和实际成交能力未验证；除权等差异可能导致数据剔除。\n研究分组没有买卖权限。\n\n");
+        s.append("竞价发布时间和实际成交能力未验证；除权等差异可能导致数据剔除。\n条件匹配仅表示两个研究条件的符合数，不是胜率。行业与炸板仅描述；盘中承接尚无数据。\n研究分组没有买卖权限。\n\n");
         for(String[] x:rows)s.append(x[1]).append("\n");
         if(rows.isEmpty())s.append("暂无可校验竞价记录。");
         return s.toString();
