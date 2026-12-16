@@ -38,7 +38,7 @@ def prefix(fetch):
         if len(rows)!=PAGE:raise ValueError("short_page_before_cutoff")
     raise ValueError("page_cap")
 def features(rows,bars,cur):
-    if any(t not in bars for t in TIMES[:8]):raise ValueError("early_bars_missing")
+    if any(t not in bars for t in TIMES[:6]):raise ValueError("early_bars_missing")
     early=[bars[t] for t in TIMES[:6]]
     if any(b["v"]<=0 or b["a"]<=0 for b in early):raise ValueError("early_bars_empty")
     reg=[r for r in rows if START<=r[0]<END]
@@ -67,6 +67,7 @@ def outcome(p,cal,j,bars):
     n=p.get(cal[j+1]);cur=p[cal[j]]
     if not base.continuous(cur,n):return "unknown_entry",None
     # 10:05 is the open of the bar ending at 10:10. A full 5-minute delay follows the feature cutoff.
+    if "1010" not in bars:return "unknown_entry",None
     op=bars["1010"]["o"]
     if op>=n["up"]-.005 or op<=n["dn"]+.005:return "blocked_entry",None
     return execute(p,cal,j,op)
@@ -92,7 +93,11 @@ def main():
     def report():
         out=[]
         for (y,r),v in sorted(agg.items()):
-            x=summarize(v,all_data,cal);x.update(year=y,rule=r);out.append(x)
+            x=summarize(v,all_data,cal)
+            chosen=[a for a in v if a[2]!="filtered"]
+            subset=summarize(chosen,all_data,cal)
+            x.update(year=y,rule=r,selected=len(chosen),selected_promotion_pct=subset["promotion_pct"],selected_known_next=subset["known_next"])
+            out.append(x)
         save(O/"summary.json",out);return out
     login=bs.login()
     if login.error_code!="0":raise RuntimeError("minute login")
@@ -106,7 +111,7 @@ def main():
                 while rs.next():raw.append(rs.get_row_data())
                 if rs.error_code!="0":raise ValueError("minute_provider")
                 bars=minute_rows(raw,c,[d]).get(d,{})
-                if any(t not in bars for t in TIMES[:8]):raise ValueError("early_bars_missing")
+                if any(t not in bars for t in TIMES[:6]):raise ValueError("early_bars_missing")
                 def fetch(start):
                     coverage["page_requests"]+=1
                     try:return parse(get("trade",{"code":c.split(".")[1],"date":d.replace("-",""),"start":start,"count":PAGE},key),c.split(".")[1],d.replace("-",""))
