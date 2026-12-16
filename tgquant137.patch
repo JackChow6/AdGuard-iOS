@@ -1,0 +1,51 @@
+--- a/android/app/src/main/python/engine.py
++++ b/android/app/src/main/python/engine.py
+@@ -19,7 +19,7 @@
+     for raw in text.splitlines():
+         line = re.sub(r'^[^\w#\u4e00-\u9fff]+','',raw.strip()); matched=False
+         for k, label in labels:
+-            m = re.match(label+r'(?=\s|[:：\-]|$)\s*[:：\-]?\s*(.*)$',line,re.I)
++            m = re.match(label+r'(?=\s|[:：=\-]|$)\s*(?:[:：](?:-(?=\s))?|=|-)?\s*(.*)$',line,re.I)
+             if m:
+                 active=k; line=m.group(1); matched=True
+                 if k=='tp':
+@@ -39,6 +39,17 @@
+                 open_target=True; continue
+             if open_target: raise ValueError('非数值目标后存在价格')
+             line=re.sub(r'\s+🚀[️ ]*(?:Boom)?\s*$','',line,flags=re.I)
++        # Explicit bracketed price lists: do not strip arbitrary text or invent targets.
++        if line.startswith('['):
++            if active=='entry':
++                m=re.fullmatch(r'\[\s*('+NUM+r')\s*(?:TO|-)\s*('+NUM+r')\s*\]',line,re.I)
++                if not m: raise ValueError('入场区间格式错误')
++                line=m[1]+' - '+m[2]
++            elif active=='tp':
++                if not re.fullmatch(r'\[\s*'+NUM+r'(?:\s*,\s*'+NUM+r')*\s*\]',line):
++                    raise ValueError('止盈列表格式错误')
++                line=', '.join(re.findall(NUM,line))
++            else: raise ValueError('止损字段格式错误')
+         # No percentages, leverage, currency conversion or text mixed into prices.
+         if re.search(r'[%xX]|\d,\d|[a-zA-Z\u4e00-\u9fff]',line):
+             raise ValueError('价格字段含不支持的格式')
+@@ -58,7 +69,7 @@
+     if side=='LONG' and not sl<lo<=hi<min(targets): raise ValueError('多单价格关系错误')
+     if side=='SHORT' and not max(targets)<lo<=hi<sl: raise ValueError('空单价格关系错误')
+     result=dict(symbol=symbols.pop()+'USDT',side=side,lo=str(lo),hi=str(hi),sl=str(sl),targets=list(map(str,targets)))
+-    lev_lines=re.findall(r'^\s*Leverage\s*[:：-]\s*([^\r\n]+)',text,re.I|re.M)
++    lev_lines=re.findall(r'^\s*Leverage\s*(?:[:：](?:-(?=\s))?|=|-)\s*([^\r\n]+)',text,re.I|re.M)
+     if len(lev_lines)!=1: raise ValueError('缺少或存在歧义的杠杆字段')
+     lev=re.fullmatch(r'(Cross|Isolated)\s*\(\s*x\s*(\d{1,3})\s*\)',lev_lines[0].strip(),re.I)
+     plain=re.fullmatch(r'(?:x\s*(\d{1,3})|(\d{1,3})\s*x)',lev_lines[0].strip(),re.I)
+--- a/android/app/build.gradle
++++ b/android/app/build.gradle
+@@ -9,8 +9,8 @@
+         applicationId 'com.tgquant.trader'
+         minSdk 26
+         targetSdk 35
+-        versionCode 21
+-        versionName '1.3.6-local-paper'
++        versionCode 22
++        versionName '1.3.7-local-paper'
+         ndk { abiFilters 'arm64-v8a', 'x86_64' }
+     }
+     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
