@@ -1,0 +1,44 @@
+name: StockAssistant inventory T and exit attribution
+on:
+  push:
+    branches: [stock-assistant]
+    paths: ['stock-research/v132_inventory_t.py', '.github/workflows/stock-inventory-t.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  study:
+    if: github.ref == 'refs/heads/stock-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Inventory and exit tests
+        run: python stock-research/v132_inventory_t.py --selftest
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-history-research-raw
+          path: stock-history/
+          github-token: ${{ github.token }}
+          run-id: 49515572557
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-disjoint-holdout-data
+          path: stock-holdout/
+          github-token: ${{ github.token }}
+          run-id: 49586976669
+      - name: Install historical minute client
+        run: python -m pip install baostock
+      - name: Compare exit timings and inventory-aware T
+        run: python -u stock-research/v132_inventory_t.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-inventory-t-report
+          path: stock-t-pilot/summary.json
+          if-no-files-found: warn
+          retention-days: 30
