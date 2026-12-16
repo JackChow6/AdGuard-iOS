@@ -1,11 +1,10 @@
-name: TG Quant Trader v1.3.5 fixed signing
+name: TG Quant Trader v1.3.5 public test signing
 on:
   push:
-    branches: [tgquant-v1.3.5-fixed-signing]
-    paths: [tgquant-signing-trigger.txt]
+    branches: [tgquant-v1.3.5-public-test]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -92,35 +91,32 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
       - name: Build standalone APK with embedded Python
         run: gradle -p android :app:assembleDebug --stacktrace
-      - name: Sign APK with permanent private certificate
+      - name: Sign with intentionally public fixed TEST certificate
         shell: bash
-        env:
-          SIGNING_BUNDLE: ${{ secrets.TGQUANT_SIGNING_BUNDLE }}
         run: |
           set -euo pipefail
-          umask 077
           SIGN_DIR="$(mktemp -d)"
           export SIGN_DIR
           trap 'rm -rf "$SIGN_DIR"' EXIT
           python - <<'PY'
           import os, json, base64, pathlib
-          raw = os.environ.get("SIGNING_BUNDLE")
-          if not raw:
-              raise SystemExit("Missing TGQUANT_SIGNING_BUNDLE repository secret; do not use a temporary signing key.")
-          bundle = json.loads(raw)
+          bundle = json.loads(pathlib.Path("tgquant-public-test-signing.json").read_text())
           root = pathlib.Path(os.environ["SIGN_DIR"])
-          (root / "key.p12").write_bytes(base64.b64decode(bundle["keystore_b64"], validate=True))
-          (root / "password").write_text(bundle["password"] + "\n", encoding="utf-8")
+          (root / "key.pk8").write_bytes(base64.b64decode(bundle["key"], validate=True))
+          (root / "cert.pem").write_bytes(base64.b64decode(bundle["cert"], validate=True))
           PY
-          unset SIGNING_BUNDLE
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$APKSIGNER" sign --ks "$SIGN_DIR/key.p12" --ks-type PKCS12 --ks-key-alias tgquant --ks-pass "file:$SIGN_DIR/password" --key-pass "file:$SIGN_DIR/password" --out TGQuantTrader-Android-v1.3.5-fixed.apk android/app/build/outputs/apk/debug/app-debug.apk
-          "$APKSIGNER" verify --verbose --print-certs TGQuantTrader-Android-v1.3.5-fixed.apk > "$SIGN_DIR/verify.txt"
-          cat "$SIGN_DIR/verify.txt"
-          grep -F 'Signer #1 certificate SHA-256 digest: 67a02596c037d10fd3315d6ae020b5fcef581ef30cb288a4285809f361205d88' "$SIGN_DIR/verify.txt"
-          sha256sum TGQuantTrader-Android-v1.3.5-fixed.apk
+          "$APKSIGNER" sign --key "$SIGN_DIR/key.pk8" --cert "$SIGN_DIR/cert.pem" --out TGQuantTrader-v1.3.5-public-test.apk android/app/build/outputs/apk/debug/app-debug.apk
+          "$APKSIGNER" verify --verbose --print-certs TGQuantTrader-v1.3.5-public-test.apk | tee "$SIGN_DIR/verify.txt"
+          grep -F 'Signer #1 certificate SHA-256 digest: c0e7c1ba1ee11a68fe3b0bfe0a7ffc904ccea882606ab2216035383753d98f25' "$SIGN_DIR/verify.txt"
+          sha256sum TGQuantTrader-v1.3.5-public-test.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: TGQuantTrader-Android-v1.3.5-fixed
-          path: TGQuantTrader-Android-v1.3.5-fixed.apk
+          name: TGQuantTrader-v1.3.5-public-test
+          path: TGQuantTrader-v1.3.5-public-test.apk
           if-no-files-found: error
+      - name: Publish public test prerelease for direct download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create tgquant-v1.3.5-public-test TGQuantTrader-v1.3.5-public-test.apk --target "$GITHUB_SHA" --prerelease --title "TG Quant Trader v1.3.5 Public Test" --notes "Paper-trading test build only. Intentionally public fixed signing key; anyone can sign compatible updates. Do not use for live trading or sensitive accounts. First migration from old debug signatures may require reinstalling."
