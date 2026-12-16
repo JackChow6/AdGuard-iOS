@@ -1,7 +1,7 @@
-name: TG Quant Trader v1.3.6 public test signing
+name: TG Quant Trader v1.3.7 public test signing
 on:
   push:
-    branches: [tgquant-v1.3.6-public-test]
+    branches: [tgquant-v1.3.7-public-test]
   workflow_dispatch:
 permissions:
   contents: write
@@ -84,6 +84,15 @@ jobs:
               print("Verified:", name)
           PY
           python -m compileall -q android/app/src/main/python
+      - name: Apply and verify v1.3.7 signal parser
+        run: |
+          git apply --check tgquant137.patch
+          git apply tgquant137.patch
+          sha256sum -c <<'EOF'
+          80cbb3164e4f20ddfb656d637d4bdaad6bd900ef4e088249b1ee2fa14fc82fc9  android/app/src/main/python/engine.py
+          c1cbc0172e4b45d69fe86c90709cbd794d5306758ae07a4356bfe9a65fc14e77  android/app/build.gradle
+          EOF
+          python -m compileall -q android/app/src/main/python
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -127,17 +136,17 @@ jobs:
           (root / "cert.pem").write_bytes(base64.b64decode(bundle["cert"], validate=True))
           PY
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$APKSIGNER" sign --key "$SIGN_DIR/key.pk8" --cert "$SIGN_DIR/cert.pem" --out TGQuantTrader-v1.3.6-public-test.apk android/app/build/outputs/apk/debug/app-debug.apk
-          "$APKSIGNER" verify --verbose --print-certs TGQuantTrader-v1.3.6-public-test.apk | tee "$SIGN_DIR/verify.txt"
+          "$APKSIGNER" sign --key "$SIGN_DIR/key.pk8" --cert "$SIGN_DIR/cert.pem" --out TGQuantTrader-v1.3.7-public-test.apk android/app/build/outputs/apk/debug/app-debug.apk
+          "$APKSIGNER" verify --verbose --print-certs TGQuantTrader-v1.3.7-public-test.apk | tee "$SIGN_DIR/verify.txt"
           grep -F 'Signer #1 certificate SHA-256 digest: c0e7c1ba1ee11a68fe3b0bfe0a7ffc904ccea882606ab2216035383753d98f25' "$SIGN_DIR/verify.txt"
-          sha256sum TGQuantTrader-v1.3.6-public-test.apk
+          sha256sum TGQuantTrader-v1.3.7-public-test.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: TGQuantTrader-v1.3.6-public-test
-          path: TGQuantTrader-v1.3.6-public-test.apk
+          name: TGQuantTrader-v1.3.7-public-test
+          path: TGQuantTrader-v1.3.7-public-test.apk
           if-no-files-found: error
       - name: Publish public test prerelease for direct download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create tgquant-v1.3.6-public-test TGQuantTrader-v1.3.6-public-test.apk --target "$GITHUB_SHA" --prerelease --title "TG Quant Trader v1.3.6 Public Test" --notes "Paper-trading test build only. Intentionally public fixed signing key; anyone can sign compatible updates. Do not use for live trading or sensitive accounts. First migration from old debug signatures may require reinstalling."
+          gh release create tgquant-v1.3.7-public-test TGQuantTrader-v1.3.7-public-test.apk --target "$GITHUB_SHA" --prerelease --title "TG Quant Trader v1.3.7 Public Test" --notes "Paper-trading test build only. Intentionally public fixed signing key; anyone can sign compatible updates. Do not use for live trading or sensitive accounts. First migration from old debug signatures may require reinstalling."
