@@ -46,7 +46,7 @@ public final class LeaderWatchActivity extends Activity {
         root.addView(disclaimer);
         key=new EditText(this);key.setHint("KLineAPI 密钥（本次使用）");
         key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        key.setSaveEnabled(false);root.addView(key);
+        key.setSaveEnabled(false);String supplied=getIntent().getStringExtra("session_key");if(supplied!=null){key.setText(supplied);getIntent().removeExtra("session_key");}root.addView(key);
         date=new EditText(this);date.setHint("交易日期 YYYYMMDD");date.setSingleLine(true);
         date.setInputType(InputType.TYPE_CLASS_NUMBER);
         SimpleDateFormat fmt=new SimpleDateFormat("yyyyMMdd",Locale.US);
