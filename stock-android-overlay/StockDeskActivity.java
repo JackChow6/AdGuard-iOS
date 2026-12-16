@@ -35,9 +35,11 @@ public final class StockDeskActivity extends Activity {
     LinearLayout root,body,nav;
     TextView title,sub,status;
     String token="",tab="market",detail="",day="",marketMessage="尚未查询",positionsDay="";
-    boolean marketLoaded=false;
+    boolean marketLoaded=false,poolLoaded=false,ladderLoaded=false;
+    String poolDay="",ladderDay="",poolNote="",ladderNote="",breadthNote="";
+    JSONObject breadth=null;
     JSONArray pool=new JSONArray(),ladder=new JSONArray();
-    int serial=0,errors=0;boolean foreground=false,loading=false,monitoring=false,dead=false;
+    volatile int serial=0;int errors=0;boolean foreground=false,loading=false,monitoring=false,dead=false;
     String detailMessage="";
     final Runnable tick=()->{if(monitoring&&foreground&&!dead&&"detail".equals(tab)&&marketSession())loadDetail(true);else stopMonitor();};
     static final class Quote {
@@ -95,18 +97,19 @@ public final class StockDeskActivity extends Activity {
     void drawMarket(){
         if(token.isEmpty()){empty("连接行情","先在设置中输入 KLineAPI 密钥，配置后可自动加载涨停池。",()->switchTab("settings"),"配置行情");return;}
         LinearLayout l=card("涨停概览");
-        LinearLayout r=row();for(String[] a:new String[][]{{"涨停池",marketLoaded?pool.length()+"":"—"},{"连板池",marketLoaded?ladder.length()+"":"—"},{"最高连板",maxBoard()}}){
+        LinearLayout r=row();for(String[] a:new String[][]{{"涨停池",poolLoaded?pool.length()+"":"—"},{"连板池",ladderLoaded?ladder.length()+"":"—"},{"最高连板",maxBoard()}}){
             LinearLayout m=col();m.addView(txt(a[0],12,MUTED,false));m.addView(txt(a[1],25,INK,true));r.addView(m,new LinearLayout.LayoutParams(0,-2,1));
-        }l.addView(r);space(l,8);small(l,marketMessage);space(l,10);
-        pair(l,button("刷新市场",true,this::loadMarket),button("选择日期",false,this::dateDialog));
+        }l.addView(r);space(l,8);small(l,marketMessage);small(l,"涨停池："+poolNote);small(l,"连板池："+ladderNote);space(l,10);
+        pair(l,button(loading?"正在刷新…":"刷新市场",true,this::loadMarket),button("选择日期",false,this::dateDialog));
+        if(day.equals(today())){LinearLayout m=card("全市场涨跌家数");if(breadth!=null){LinearLayout rr=row();for(String[] z:new String[][]{{"上涨",field(breadth,"up")},{"下跌",field(breadth,"down")},{"平盘",field(breadth,"flat")}}){LinearLayout a0=col();a0.addView(txt(z[0],12,MUTED,false));a0.addView(txt(z[1],22,z[0].equals("上涨")?RED:z[0].equals("下跌")?GREEN:INK,true));rr.addView(a0,new LinearLayout.LayoutParams(0,-2,1));}m.addView(rr);}small(m,breadthNote.isEmpty()?"等待查询":breadthNote);}
         LinearLayout a=card("涨停股票 · 按连板排序");
-        small(a,"观察池，不是推荐榜；点击股票查看盘口。");
-        if(pool.length()==0){space(a,10);small(a,"暂无有效数据。");return;}
+        small(a,"数据日期 "+(poolDay.isEmpty()?"未知":poolDay)+" · 观察池，不是推荐榜；点击股票查看盘口。");
+        if(pool.length()==0){space(a,10);small(a,poolLoaded?"接口返回0只（非全市场无行情）":"未取得有效涨停池，请查看上方错误。");if(ladderLoaded&&ladder.length()>0){LinearLayout b0=card("连板天梯 · "+ladderDay);for(int i=0;i<ladder.length();i++){JSONObject q=ladder.optJSONObject(i);if(q!=null)stockRow(b0,q.optString("code"),field(q,"name"),field(q,"lianban")+"板",field(q,"price"),RED);}}return;}
         ArrayList<JSONObject> rs=new ArrayList<>();for(int i=0;i<pool.length();i++){JSONObject q=pool.optJSONObject(i);if(q!=null)rs.add(q);}
         rs.sort((x,y)->Integer.compare(y.optInt("lianban",0),x.optInt("lianban",0)));
         for(JSONObject q:rs){String c=q.optString("code"),name=field(q,"name");stockRow(a,c,name,field(q,"industry")+" · "+field(q,"lianban")+"板",field(q,"price"),RED);}
     }
-    String maxBoard(){if(pool.length()==0)return "—";int v=0;for(int i=0;i<pool.length();i++){JSONObject q=pool.optJSONObject(i);if(q!=null)v=Math.max(v,q.optInt("lianban",0));}return v>0?String.valueOf(v):"—";}
+    String maxBoard(){JSONArray rows=ladderLoaded?ladder:pool;if(rows.length()==0)return "—";int v=0;for(int i=0;i<rows.length();i++){JSONObject q=rows.optJSONObject(i);if(q!=null)v=Math.max(v,q.optInt("lianban",0));}return v>0?String.valueOf(v):"—";}
     void stockRow(LinearLayout l,String c,String n,String extra,String price,int color){
         line(l);LinearLayout r=row();r.setPadding(0,dp(11),0,dp(11));
         LinearLayout a=col();a.addView(txt(n,16,INK,true));a.addView(txt(c+" · "+extra,12,MUTED,false));r.addView(a,new LinearLayout.LayoutParams(0,-2,1));
@@ -168,15 +171,15 @@ public final class StockDeskActivity extends Activity {
         }
     }
     void drawSettings(){
-        LinearLayout l=card("行情连接");small(l,token.isEmpty()?"尚未配置密钥":"密钥已加载 · 不显示明文");space(l,10);l.addView(button("设置 KLineAPI 密钥",true,this::keyDialog));space(l,8);l.addView(button("清除本机密钥",false,()->{token="";prefs.edit().remove("key_cipher").remove("key_iv").apply();serial++;loading=false;pool=new JSONArray();ladder=new JSONArray();marketLoaded=false;quotes.clear();drawBody();}));
+        LinearLayout l=card("行情连接");small(l,token.isEmpty()?"尚未配置密钥":"密钥已加载 · 不显示明文");space(l,10);l.addView(button("设置 KLineAPI 密钥",true,this::keyDialog));space(l,8);l.addView(button("清除本机密钥",false,()->{token="";prefs.edit().remove("key_cipher").remove("key_iv").apply();serial++;loading=false;resetMarket();quotes.clear();drawBody();}));
         LinearLayout a=card("专业研究工具");small(a,"保留旧版竞价、逐笔成交及历史查询功能。");space(a,8);a.addView(button("打开研究工作台",false,()->{Intent i=new Intent(this,LeaderWatchActivity.class);i.putExtra("session_key",token);startActivity(i);}));
-        LinearLayout b=card("关于");small(b,"StockAssistant Pro V2.0 · 行情观察和手动持仓。策略尚未通过正式验收，不提供自动下单；无后台推送。");
+        LinearLayout b=card("关于");small(b,"StockAssistant Pro V2.0.1 · 行情观察和手动持仓。策略尚未通过正式验收，不提供自动下单；无后台推送。");
     }
     void keyDialog(){
         LinearLayout l=col();l.setPadding(dp(18),0,dp(18),0);EditText e=new EditText(this);e.setSingleLine();e.setHint("KLineAPI 密钥");e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);e.setSaveEnabled(false);l.addView(e);
         CheckBox cb=new CheckBox(this);cb.setText("使用 Android Keystore 加密保存");cb.setChecked(true);l.addView(cb);
         new AlertDialog.Builder(this).setTitle("连接行情").setView(l).setNegativeButton("取消",null).setPositiveButton("保存",(d,w)->{
-            String k=e.getText().toString().trim();if(k.isEmpty()){toast("请输入密钥");return;}token=k;serial++;loading=false;pool=new JSONArray();ladder=new JSONArray();marketLoaded=false;quotes.clear();prefs.edit().remove("key_cipher").remove("key_iv").apply();
+            String k=e.getText().toString().trim();if(k.isEmpty()){toast("请输入密钥");return;}token=k;serial++;loading=false;resetMarket();quotes.clear();prefs.edit().remove("key_cipher").remove("key_iv").apply();
             if(cb.isChecked())try{storeKey(k);}catch(Exception ex){toast("加密保存失败，仅本次使用");}
             switchTab("market");
         }).show();
@@ -197,16 +200,78 @@ public final class StockDeskActivity extends Activity {
         AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("手动持仓登记").setMessage("每日核对可卖数量，跨日归零待确认，不自动推断券商持仓。").setView(l).setNegativeButton("取消",null).setPositiveButton("保存",(d,w)->{try{DeskPosition v=new DeskPosition(code.getText().toString().trim(),Integer.parseInt(q.getText().toString()),Integer.parseInt(s.getText().toString()),Double.parseDouble(p.getText().toString()));positions.put(v.code,v);saveLocal();drawBody();}catch(Exception e){toast("输入无效：请检查代码、股数、成本和可卖数量");}});
         if(old!=null)b.setNeutralButton("删除",(d,w)->{positions.remove(c);saveLocal();drawBody();});b.show();
     }
-    void dateDialog(){EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_NUMBER);e.setText(day);new AlertDialog.Builder(this).setTitle("查询日期 YYYYMMDD").setView(e).setNegativeButton("取消",null).setPositiveButton("查询",(d,w)->{String s=e.getText().toString().trim();if(!LeaderWatchActivity.validDate(s)||s.compareTo(today())>0){toast("日期无效");return;}day=s;serial++;loading=false;pool=new JSONArray();ladder=new JSONArray();marketLoaded=false;loadMarket();}).show();}
+    void dateDialog(){EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_NUMBER);e.setText(day);new AlertDialog.Builder(this).setTitle("查询日期 YYYYMMDD").setView(e).setNegativeButton("取消",null).setPositiveButton("查询",(d,w)->{String s=e.getText().toString().trim();if(!LeaderWatchActivity.validDate(s)||s.compareTo(today())>0){toast("日期无效");return;}day=s;serial++;loading=false;resetMarket();loadMarket();}).show();}
     void openDetail(String c){if(!validCode(c)){toast("暂支持沪深主板股票详情");return;}stopMonitor();serial++;loading=false;tab="detail";detail=c;samples.clear();sampleTimes.clear();detailMessage="";render();loadDetail(false);}
     boolean ready(){if(token.isEmpty()){toast("请先设置密钥");return false;}return foreground&&!dead&&!loading;}
+    void resetMarket(){
+        pool=new JSONArray();ladder=new JSONArray();breadth=null;
+        marketLoaded=poolLoaded=ladderLoaded=false;
+        poolDay=ladderDay=poolNote=ladderNote=breadthNote="";
+        marketMessage="尚未查询";
+    }
+    static final class MarketResult{
+        JSONArray rows;String date="",note="";boolean stop=false;
+    }
+    static boolean fatal(Exception e){return e instanceof IOException&&Arrays.asList("HTTP 401","HTTP 403","HTTP 429").contains(e.getMessage());}
+    static String marketError(Exception e){
+        if(e instanceof SocketTimeoutException)return "连接或读取超时";
+        if(e instanceof UnknownHostException)return "域名解析失败，请检查网络";
+        if(e instanceof javax.net.ssl.SSLException)return "HTTPS证书或系统时间异常";
+        String m=e.getMessage();
+        if(e instanceof IOException&&"HTTP 401".equals(m))return "HTTP 401：密钥无效或已过期";
+        if(e instanceof IOException&&"HTTP 403".equals(m))return "HTTP 403：权限不足";
+        if(e instanceof IOException&&"HTTP 429".equals(m))return "HTTP 429：请求频率或额度限制";
+        if(e instanceof IOException&&m!=null&&m.matches("HTTP [0-9]{3}"))return m;
+        if(e instanceof JSONException&&"provider".equals(m))return "接口返回业务错误";
+        if(e instanceof JSONException&&"date".equals(m))return "接口数据日期不匹配";
+        if(e instanceof JSONException&&"count".equals(m))return "接口数量校验失败";
+        return "网络或响应格式校验失败";
+    }
+    static MarketResult marketPool(String endpoint,String d,String k,boolean latest){
+        MarketResult r=new MarketResult();
+        try{
+            JSONObject p=request(MarketQuery.path(endpoint,d,latest),k);
+            JSONObject data=LeaderWatchActivity.data(p);
+            String actual=data.optString("date").replace("-","");
+            if(!LeaderWatchActivity.validDate(actual)||!MarketQuery.accept(d,actual,latest))throw new JSONException("date");
+            r.rows=LeaderWatchActivity.validated(p,actual);r.date=actual;
+            r.note=actual+(actual.equals(d)?" · 查询成功":" · 非今日数据，接口最新返回")+" · "+clock();
+        }catch(Exception e){r.note=marketError(e);r.stop=fatal(e);}
+        return r;
+    }
     void loadMarket(){
-        if(!ready())return;loading=true;final int id=++serial;final String d=day,k=token;drawBody();
-        net.execute(()->{JSONArray a=null,b=null;String msg;try{a=LeaderWatchActivity.validated(request("limit_up?date="+d,k),d);b=LeaderWatchActivity.validated(request("lianban?date="+d,k),d);msg="数据日期 "+d+" · 请求 "+clock();}catch(Exception e){msg="查询失败："+safe(e);}final JSONArray x=a,y=b;final String m=msg;ui.post(()->{if(dead||id!=serial||!foreground)return;loading=false;marketMessage=m;if(x!=null&&y!=null){pool=x;ladder=y;marketLoaded=true;}else{pool=new JSONArray();ladder=new JSONArray();marketLoaded=false;}drawBody();});});
+        if(!ready())return;
+        loading=true;final int id=++serial;final String d=day,k=token;final boolean latest=d.equals(today());drawBody();
+        net.execute(()->{
+            MarketResult a=marketPool("limit_up",d,k,latest),b=new MarketResult();
+            JSONObject stats=null;String sm="";
+            if(id!=serial||Thread.currentThread().isInterrupted())return;
+            if(!a.stop){
+                try{Thread.sleep(1100);}catch(InterruptedException e){return;}
+                b=marketPool("lianban",d,k,latest);
+            }else b.note="授权或额度异常，未请求";
+            if(latest&&!a.stop&&!b.stop&&id==serial){
+                try{
+                    Thread.sleep(1100);
+                    JSONObject s=LeaderWatchActivity.data(request("up_down_count",k));
+                    for(String key:new String[]{"up","down","flat"}){double v=LeaderWatchActivity.number(s,key);if(v<0||v!=Math.floor(v))throw new JSONException("count");}
+                    stats=s;sm="接口时间："+field(s,"servertime")+" · "+clock();
+                }catch(InterruptedException e){return;}
+                catch(Exception e){sm=marketError(e);}
+            }else if(latest)sm="授权或额度异常，未请求";
+            final MarketResult x=a,y=b;final JSONObject z=stats;final String note=sm;
+            ui.post(()->{if(dead||id!=serial||!foreground)return;loading=false;
+                if(x.rows!=null){pool=x.rows;poolDay=x.date;poolLoaded=true;poolNote=x.note;}else poolNote=x.note+(poolLoaded?" · 保留上次数据 "+poolDay:"");
+                if(y.rows!=null){ladder=y.rows;ladderDay=y.date;ladderLoaded=true;ladderNote=y.note;}else ladderNote=y.note+(ladderLoaded?" · 保留上次数据 "+ladderDay:"");
+                breadth=z;breadthNote=note;marketLoaded=poolLoaded||ladderLoaded||z!=null;
+                marketMessage=(x.rows!=null||y.rows!=null||z!=null?"刷新结束":"刷新失败")+" · "+clock()+" · "+(latest?"实时查询模式":"历史查询模式");
+                drawBody();
+            });
+        });
     }
     void loadQuotes(boolean holdings){
         if(!ready())return;List<String> list=new ArrayList<>(holdings?positions.keySet():watch);if(list.isEmpty())return;loading=true;final int id=++serial;final String k=token;drawBody();
-        net.execute(()->{Map<String,Quote> result=new HashMap<>();int fail=0;for(String c:list){if(Thread.currentThread().isInterrupted())break;try{result.put(c,quote(c,k));}catch(Exception e){fail++;if(e instanceof IOException&&Arrays.asList("HTTP 401","HTTP 403","HTTP 429").contains(e.getMessage()))break;}try{Thread.sleep(1100);}catch(InterruptedException e){break;}}
+        net.execute(()->{Map<String,Quote> result=new HashMap<>();int fail=0;for(String c:list){if(Thread.currentThread().isInterrupted()||id!=serial)break;try{result.put(c,quote(c,k));}catch(Exception e){fail++;if(e instanceof IOException&&Arrays.asList("HTTP 401","HTTP 403","HTTP 429").contains(e.getMessage()))break;}try{Thread.sleep(1100);}catch(InterruptedException e){break;}}
             final int f=fail;ui.post(()->{if(dead||id!=serial||!foreground)return;loading=false;for(String c:list)quotes.remove(c);quotes.putAll(result);drawBody();status.setText("报价成功 "+result.size()+"/"+list.size()+" · 未成功 "+(list.size()-result.size())+" · "+clock());});});
     }
     void loadDetail(boolean loop){
