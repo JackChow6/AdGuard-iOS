@@ -1,4 +1,4 @@
-name: StockAssistant V1.1 observation Android APK
+name: StockAssistant V2 unified Android desk
 on:
   push:
     branches: [stock-assistant]
@@ -52,6 +52,11 @@ jobs:
           mkdir -p /tmp/depth-monitor-tests
           javac -d /tmp/depth-monitor-tests stock-android-overlay/DepthResearch.java stock-android-overlay/DepthMonitor.java stock-android-overlay/DepthMonitorTest.java
           java -cp /tmp/depth-monitor-tests cn.stockassistant.pro.DepthMonitorTest
+      - name: Desk position tests
+        run: |
+          mkdir -p /tmp/desk-tests
+          javac -d /tmp/desk-tests stock-android-overlay/DeskPosition.java stock-android-overlay/DeskPositionTest.java
+          java -cp /tmp/desk-tests cn.stockassistant.pro.DeskPositionTest
       - name: Pure Java tests
         run: |
           cd "$RUNNER_TEMP/stock/StockAssistantPro"
@@ -67,6 +72,6 @@ jobs:
           gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: StockAssistantPro-v1.2.1-observation-debug
+          name: StockAssistantPro-v2.0-desk-debug
           path: ${{ runner.temp }}/stock/StockAssistantPro/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
