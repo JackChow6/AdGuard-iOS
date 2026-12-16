@@ -6,6 +6,7 @@ src=app/"java/cn/stockassistant/pro"
 if not src.is_dir():raise SystemExit("Original Java package missing")
 shutil.copyfile(overlay/"LeaderWatchActivity.java",src/"LeaderWatchActivity.java")
 shutil.copyfile(overlay/"LeaderResearch.java",src/"LeaderResearch.java")
+shutil.copyfile(overlay/"DepthResearch.java",src/"DepthResearch.java")
 manifest=app/"AndroidManifest.xml"
 ns="http://schemas.android.com/apk/res/android"
 ET.register_namespace("android",ns)
