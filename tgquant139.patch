@@ -1,0 +1,122 @@
+--- a/android/app/src/main/python/history_backtest.py
++++ b/android/app/src/main/python/history_backtest.py
+@@ -25,13 +25,31 @@
+ MAX_MESSAGES=5000; MAX_SIGNALS=200
+ 
+ 
+-SYMBOL_WORKERS=8
+-HTTP_WORKERS=16
++SYMBOL_WORKERS=4
++HTTP_WORKERS=4
++# Process-wide REST circuit breaker; never retry an access denial automatically.
++REST_LOCK=threading.Lock()
++REST_BLOCK_UNTIL=0.0
++REST_BLOCK_REASON=""
++REST_DENIAL_COOLDOWN=300
++
++def rest_block(reason,delay):
++    global REST_BLOCK_UNTIL,REST_BLOCK_REASON
++    with REST_LOCK:
++        until=time.monotonic()+delay
++        if until>=REST_BLOCK_UNTIL:
++            REST_BLOCK_UNTIL=until; REST_BLOCK_REASON=reason
++
++def rest_check():
++    with REST_LOCK:
++        remaining=REST_BLOCK_UNTIL-time.monotonic()
++        if remaining>0:
++            raise ValueError(f"{REST_BLOCK_REASON}；本地冷却剩余约{int(remaining)+1}秒，请勿反复请求")
+ 
+ class DownloadControl:
+     def __init__(self, pool=None):
+         self.stop=threading.Event(); self.lock=threading.Lock(); self.next_request=0
+-        self.next_funding=0; self.cooldown=0; self.spacing=.25; self.good=0
++        self.next_funding=0; self.cooldown=0; self.spacing=1.0; self.good=0
+         self.fatal=None; self.pool=pool
+     def check(self):
+         if self.fatal is not None: raise ValueError(self.fatal)
+@@ -39,28 +57,28 @@
+     def pace(self,endpoint='klines'):
+         while True:
+             with self.lock:
+-                self.check(); now=time.monotonic()
++                self.check(); rest_check(); now=time.monotonic()
+                 ready=max(self.next_request,self.cooldown,self.next_funding if endpoint=='fundingRate' else 0)
+                 if ready<=now:
+                     self.next_request=now+self.spacing
+                     # Funding history has a separate shared IP quota; leave headroom.
+-                    if endpoint=='fundingRate': self.next_funding=now+.7
++                    if endpoint=='fundingRate': self.next_funding=now+1.5
+                     return
+             if self.stop.wait(min(.25,max(0,ready-now))): self.check()
+     def limited(self,delay):
+         with self.lock:
+-            self.spacing=min(2,self.spacing*2); self.good=0
++            self.spacing=min(5,self.spacing*2); self.good=0
+             self.cooldown=max(self.cooldown,time.monotonic()+delay)
+     def success(self,headers):
+         with self.lock:
+             try: used=int(headers.get('X-MBX-USED-WEIGHT-1M',0))
+             except (TypeError,ValueError): used=0
+-            if used>=1800:
+-                self.spacing=max(self.spacing,1); self.good=0
+-            else:
++            if used>=1200:
++                self.spacing=max(self.spacing,2); self.good=0
++            elif used>0:
+                 self.good+=1
+                 if self.good>=16:
+-                    self.spacing=max(.125,self.spacing*.8); self.good=0
++                    self.spacing=max(.75,self.spacing*.8); self.good=0
+     def parallel(self,*jobs):
+         if self.pool is None: return tuple(job() for job in jobs)
+         futures=[self.pool.submit(job) for job in jobs]
+@@ -75,14 +93,23 @@
+     url='https://fapi.binance.com/fapi/v1/'+endpoint+'?'+params
+     for attempt in range(3):
+         if control: control.pace(endpoint)
++        else: rest_check()
+         try:
+             with urllib.request.urlopen(url,timeout=15,context=context) as response:
+                 result=json.load(response)
+                 if control: control.success(getattr(response,'headers',{}))
+                 return result
+         except urllib.error.HTTPError as exc:
+-            if control and exc.code in (403,418,451):
+-                with control.lock: control.fatal='历史行情接口限制 HTTP '+str(exc.code)
++            if exc.code in (403,418,451):
++                reason=f'历史行情接口限制 HTTP {exc.code}（{endpoint}）'
++                if exc.code==403: reason+='：安全防护或访问策略拒绝'
++                if exc.code==451: reason+='：地区或法律访问限制，请确认服务可用性'
++                delay=REST_DENIAL_COOLDOWN
++                try: delay=max(delay,float((exc.headers or {}).get('Retry-After',0)))
++                except (ValueError,TypeError): pass
++                rest_block(reason,delay)
++                if control:
++                    with control.lock: control.fatal=reason+'；已暂停行情请求，保留缓存'
+                 raise
+             if not control or exc.code not in (429,500,502,503,504): raise
+             if exc.code==429:
+@@ -90,7 +117,8 @@
+                 except (ValueError,TypeError): delay=60
+                 control.limited(delay)
+                 if delay>60 or attempt==2:
+-                    with control.lock: control.fatal='历史行情接口限制 HTTP 429'
++                    with control.lock: control.fatal='历史行情接口限制 HTTP 429；已暂停行情请求'
++                    rest_block(control.fatal,delay)
+                     raise
+             elif attempt==2: raise
+             else:
+--- a/android/app/build.gradle
++++ b/android/app/build.gradle
+@@ -9,8 +9,8 @@
+         applicationId 'com.tgquant.trader'
+         minSdk 26
+         targetSdk 35
+-        versionCode 23
+-        versionName '1.3.8-local-paper'
++        versionCode 24
++        versionName '1.3.9-local-paper'
+         ndk { abiFilters 'arm64-v8a', 'x86_64' }
+     }
+     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
