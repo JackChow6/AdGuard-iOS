@@ -166,15 +166,15 @@ public final class LeaderWatchActivity extends Activity {
         auto.setChecked(false);busy=true;refresh.setEnabled(false);auctionButton.setEnabled(false);depthButton.setEnabled(false);
         output.setText("");status.setText("盘口与逐笔查询中（自动刷新暂停）");
         worker.execute(()->{
-            StringBuilder out=new StringBuilder(stock+"  "+day+"\\n只读观察，不产生交易信号。\\n\\n");
+            StringBuilder out=new StringBuilder(stock+"  "+day+"\n只读观察，不产生交易信号。\n\n");
             boolean stop=false;
             if(day.equals(today())){
                 try{out.append(bookReport(getJson("orderbook?code="+stock,token),stock));}
-                catch(Exception ex){out.append("五档未通过校验：").append(safeError(ex)).append("\\n");stop=authStop(ex);}
-            }else out.append("历史日期不查询五档，以免混入当日快照。\\n");
+                catch(Exception ex){out.append("五档未通过校验：").append(safeError(ex)).append("\n");stop=authStop(ex);}
+            }else out.append("历史日期不查询五档，以免混入当日快照。\n");
             if(!stop&&!destroyed){
-                try{out.append("\\n").append(tapeReport(getJson("trade?code="+stock+"&date="+day+"&start="+start+"&count=500",token),stock,day,start));}
-                catch(Exception ex){out.append("\\n逐笔未通过校验：").append(safeError(ex));}
+                try{out.append("\n").append(tapeReport(getJson("trade?code="+stock+"&date="+day+"&start="+start+"&count=500",token),stock,day,start));}
+                catch(Exception ex){out.append("\n逐笔未通过校验：").append(safeError(ex));}
             }
             final String result=out.toString(),received=requestClock();
             ui.post(()->{if(!destroyed){busy=false;refresh.setEnabled(true);auctionButton.setEnabled(true);depthButton.setEnabled(true);
@@ -201,10 +201,10 @@ public final class LeaderWatchActivity extends Activity {
             bp[i]=number(b,"price");bv[i]=number(b,"volume");ap[i]=number(a,"price");av[i]=number(a,"volume");
         }
         DepthResearch.Book x=DepthResearch.book(bp,bv,ap,av);
-        StringBuilder s=new StringBuilder("五档快照（日期未独立验证）\\n行情时间原值 "+t+"；最新价 "+fmt(latest)+"\\n服务时间 "+field(p,"timestamp")+"\\n");
-        for(int i=4;i>=0;i--)s.append("卖"+(i+1)+"  "+fmt(ap[i])+"  "+fmt(av[i])+"\\n");
-        for(int i=0;i<5;i++)s.append("买"+(i+1)+"  "+fmt(bp[i])+"  "+fmt(bv[i])+"\\n");
-        s.append("五档买量 "+fmt(x.bids)+" / 卖量 "+fmt(x.asks)+"（接口原始单位）\\n买量占比 "+fmt(x.buyShare)+"%\\n买卖一价差 "+fmt(x.spread)+"元\\n挂单可撤销，不等于成交资金；未确认行情新鲜度。\\n");
+        StringBuilder s=new StringBuilder("五档快照（日期未独立验证）\n行情时间原值 "+t+"；最新价 "+fmt(latest)+"\n服务时间 "+field(p,"timestamp")+"\n");
+        for(int i=4;i>=0;i--)s.append("卖"+(i+1)+"  "+fmt(ap[i])+"  "+fmt(av[i])+"\n");
+        for(int i=0;i<5;i++)s.append("买"+(i+1)+"  "+fmt(bp[i])+"  "+fmt(bv[i])+"\n");
+        s.append("五档买量 "+fmt(x.bids)+" / 卖量 "+fmt(x.asks)+"（接口原始单位）\n买量占比 "+fmt(x.buyShare)+"%\n买卖一价差 "+fmt(x.spread)+"元\n挂单可撤销，不等于成交资金；未确认行情新鲜度。\n");
         return s.toString();
     }
     static String tapeReport(JSONObject p,String stock,String day,int start)throws JSONException{
@@ -219,7 +219,7 @@ public final class LeaderWatchActivity extends Activity {
             tape.add(t,number(v,"price"),number(v,"volume"),(int)side);
             if(i==0)first=t;last=t;
         }
-        return "逐笔成交（指定页，非最近500笔或全天）\\n数据日期 "+day+"；请求起点 "+start+"；返回 "+a.length()+"笔\\n时间范围 "+(a.length()==0?"无":first+"～"+last)+"\\n买方向 "+fmt(tape.buyLots)+"手 / 卖方向 "+fmt(tape.sellLots)+"手\\n中性 "+fmt(tape.neutralLots)+"手；盘后 "+fmt(tape.afterLots)+"手；未知 "+fmt(tape.unknownLots)+"手\\n方向已分类成交量比例 "+fmt(tape.directionalCoverage())+"%\\n已分类买方向金额占比 "+fmt(tape.buyShare())+"%\\n买/卖方向估算成交额 "+fmt(tape.buyValue)+" / "+fmt(tape.sellValue)+"元（文档单位100股/手）\\n不等于主力净流入，不能证明连续承接。分页完整性及单位仍待实测核验。";
+        return "逐笔成交（指定页，非最近500笔或全天）\n数据日期 "+day+"；请求起点 "+start+"；返回 "+a.length()+"笔\n时间范围 "+(a.length()==0?"无":first+"～"+last)+"\n买方向 "+fmt(tape.buyLots)+"手 / 卖方向 "+fmt(tape.sellLots)+"手\n中性 "+fmt(tape.neutralLots)+"手；盘后 "+fmt(tape.afterLots)+"手；未知 "+fmt(tape.unknownLots)+"手\n方向已分类成交量比例 "+fmt(tape.directionalCoverage())+"%\n已分类买方向金额占比 "+fmt(tape.buyShare())+"%\n买/卖方向估算成交额 "+fmt(tape.buyValue)+" / "+fmt(tape.sellValue)+"元（文档单位100股/手）\n不等于主力净流入，不能证明连续承接。分页完整性及单位仍待实测核验。";
     }
     static boolean validDate(String d){
         if(!d.matches("[0-9]{8}"))return false;
