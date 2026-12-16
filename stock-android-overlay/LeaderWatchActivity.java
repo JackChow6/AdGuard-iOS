@@ -21,7 +21,12 @@ public final class LeaderWatchActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private EditText key,date,prior;
     private TextView output,status;
-    private Button refresh,auctionButton,depthButton;
+    private Button refresh,auctionButton,depthButton,monitorButton;
+    private final DepthMonitor monitor=new DepthMonitor();
+    private String monitorStock="",monitorDay="",monitorToken="";
+    private boolean monitoring=false;
+    private int monitorGeneration=0,monitorErrors=0;
+    private final Runnable monitorTick=()->pollDepth();
     private CheckBox auto;
     private boolean foreground=false, busy=false;
     private final Runnable tick=new Runnable(){public void run(){if(foreground&&!destroyed&&auto.isChecked()){if(!busy&&today().equals(date.getText().toString().trim())&&inMarketWindow())load();else if(!busy)status.setText("自动刷新暂停：仅当日、工作日交易时段；不含节假日识别");ui.postDelayed(this,60000);}}};
@@ -35,7 +40,7 @@ public final class LeaderWatchActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         int p=(int)(16*getResources().getDisplayMetrics().density);
         root.setPadding(p,p,p,p);
-        TextView title=new TextView(this);title.setText("龙头观察 V1.2");title.setTextSize(24);root.addView(title);
+        TextView title=new TextView(this);title.setText("龙头观察 V1.2.1");title.setTextSize(24);root.addView(title);
         TextView disclaimer=new TextView(this);
         disclaimer.setText("只读研究工具 · 非交易信号\n历史涨停池为收盘数据；当日盘中快照可能变化。");
         root.addView(disclaimer);
@@ -52,9 +57,11 @@ public final class LeaderWatchActivity extends Activity {
         auctionButton.setOnClickListener(v->loadAuction());
         depthButton=new Button(this);depthButton.setText("个股五档 / 逐笔成交");root.addView(depthButton);
         depthButton.setOnClickListener(v->depthDialog());
+        monitorButton=new Button(this);monitorButton.setText("连续五档观察");root.addView(monitorButton);
+        monitorButton.setOnClickListener(v->{if(monitoring)stopMonitor("已停止连续观察");else monitorDialog();});
         auto=new CheckBox(this);auto.setText("交易时段每60秒刷新（仅前台）");auto.setSaveEnabled(false);root.addView(auto);
         status=new TextView(this);root.addView(status);
-        auto.setOnCheckedChangeListener((button,checked)->{ui.removeCallbacks(tick);if(checked&&foreground)ui.post(tick);});
+        auto.setOnCheckedChangeListener((button,checked)->{ui.removeCallbacks(tick);if(checked&&foreground&&!monitoring)ui.post(tick);});
         ScrollView scroll=new ScrollView(this);output=new TextView(this);
         output.setTextSize(15);output.setTextIsSelectable(true);scroll.addView(output);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -62,7 +69,7 @@ public final class LeaderWatchActivity extends Activity {
         refresh.setOnClickListener(v->load());
     }
     private void load() {
-        if(busy||destroyed||!foreground)return;
+        if(busy||monitoring||destroyed||!foreground)return;
         final String token=key.getText().toString().trim(), day=date.getText().toString().trim();
         if(token.isEmpty()||!validDate(day)){status.setText("请输入密钥及有效日期");return;}
         busy=true;refresh.setEnabled(false);auctionButton.setEnabled(false);depthButton.setEnabled(false);output.setText("");status.setText("查询中…");
@@ -78,7 +85,7 @@ public final class LeaderWatchActivity extends Activity {
         });
     }
     private void loadAuction(){
-        if(busy||destroyed||!foreground)return;
+        if(busy||monitoring||destroyed||!foreground)return;
         final String token=key.getText().toString().trim(),day=date.getText().toString().trim(),prev=prior.getText().toString().trim();
         if(token.isEmpty()||!validDate(day)||!validDate(prev)||prev.compareTo(day)>=0||day.compareTo(today())>0){status.setText("请输入有效日期和密钥；上一交易日必须早于查询日");return;}
         if(day.equals(today())){
@@ -145,8 +152,79 @@ public final class LeaderWatchActivity extends Activity {
         if(rows.isEmpty())s.append("暂无可校验竞价记录。");
         return s.toString();
     }
+    private static int clockSeconds(){
+        Calendar c=Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"));
+        return c.get(Calendar.HOUR_OF_DAY)*3600+c.get(Calendar.MINUTE)*60+c.get(Calendar.SECOND);
+    }
+    private void monitorDialog(){
+        if(busy||monitoring||destroyed||!foreground)return;
+        EditText input=new EditText(this);input.setHint("主板6位股票代码");input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        new AlertDialog.Builder(this).setTitle("连续五档观察").setMessage("每30秒请求同一股票快照；仅当日、前台、常规交易时段。挂单变化不是实际成交。")
+            .setView(input).setNegativeButton("取消",null).setPositiveButton("开始",(d,w)->startMonitor(input.getText().toString().trim())).show();
+    }
+    private void startMonitor(String stock){
+        if(busy||monitoring||destroyed||!foreground)return;
+        String day=date.getText().toString().trim(),token=key.getText().toString().trim();
+        if(!stock.matches("(60|00)[0-9]{4}")||token.isEmpty()||!day.equals(today())||!inMarketWindow()||DepthMonitor.session(clockSeconds())==0){status.setText("仅当日常规交易时段；请输入有效股票代码和密钥");return;}
+        auto.setChecked(false);auto.setEnabled(false);
+        monitorStock=stock;monitorDay=day;monitorToken=token;monitor.reset();monitorGeneration++;monitorErrors=0;monitoring=true;
+        monitorButton.setText("停止连续观察");refresh.setEnabled(false);auctionButton.setEnabled(false);depthButton.setEnabled(false);
+        output.setText("");pollDepth();
+    }
+    private void stopMonitor(String reason){
+        ui.removeCallbacks(monitorTick);
+        if(!monitoring)return;
+        monitoring=false;monitorGeneration++;monitor.reset();monitorToken="";
+        monitorButton.setText("连续五档观察");auto.setEnabled(true);
+        refresh.setEnabled(!busy);auctionButton.setEnabled(!busy);depthButton.setEnabled(!busy);
+        status.setText(reason);
+    }
+    private void pollDepth(){
+        if(!monitoring||destroyed)return;
+        if(!foreground||!monitorDay.equals(today())||!monitorDay.equals(date.getText().toString().trim())||!monitorToken.equals(key.getText().toString().trim())||!inMarketWindow()||DepthMonitor.session(clockSeconds())==0){
+            stopMonitor("日期、密钥、页面或交易时段改变，连续观察停止");return;
+        }
+        if(busy){ui.postDelayed(monitorTick,30000);return;}
+        busy=true;status.setText("连续五档查询中："+monitorStock);
+        final String stock=monitorStock,token=monitorToken,day=monitorDay;
+        final int gen=monitorGeneration;
+        worker.execute(()->{
+            DepthMonitor.Snapshot snap=null;String report="",err="";boolean fatal=false;
+            try{
+                JSONObject p=getJson("orderbook?code="+stock,token);report=bookReport(p,stock);
+                JSONObject d=data(p);double b=0,a=0;
+                JSONArray bids=d.getJSONArray("bid"),asks=d.getJSONArray("ask");
+                for(int i=0;i<5;i++){b+=number(bids.getJSONObject(i),"volume");a+=number(asks.getJSONObject(i),"volume");}
+                snap=new DepthMonitor.Snapshot(DepthResearch.second(d.optString("time")),number(d,"price"),b,a);
+            }catch(Exception e){err=safeError(e);fatal=authStop(e);}
+            final DepthMonitor.Snapshot s=snap;final String result=report,error=err;final boolean stop=fatal;
+            ui.post(()->{
+                if(destroyed)return;
+                busy=false;
+                if(!monitoring||gen!=monitorGeneration){if(!monitoring){refresh.setEnabled(true);auctionButton.setEnabled(true);depthButton.setEnabled(true);}return;}
+                if(!foreground||!day.equals(today())||!day.equals(date.getText().toString().trim())||!token.equals(key.getText().toString().trim())||!inMarketWindow()||DepthMonitor.session(clockSeconds())==0){stopMonitor("查询条件或交易时段改变，连续观察停止");return;}
+                if(s==null){
+                    monitor.reset();monitorErrors++;output.setText("五档校验失败："+error+"\n旧快照不参与比较");
+                    if(stop||monitorErrors>=3){stopMonitor("授权、频率限制或连续3次失败，监控停止");return;}
+                }else{
+                    monitorErrors=0;DepthMonitor.Change ch=monitor.accept(day,clockSeconds(),s);
+                    String line;
+                    switch(ch.state){
+                        case "COMPARABLE":line="相邻快照变化（非成交资金）\n价格变化 "+fmt(ch.pricePct)+"%\n买量变化 "+fmt(ch.bidDelta)+" / 卖量变化 "+fmt(ch.askDelta)+"\n买量占比变化 "+fmt(ch.shareDelta)+"个百分点";break;
+                        case "DUPLICATE_TIME":line="重复行情时间：不计算增量";break;
+                        case "TIME_REVERSED":line="行情时间倒退：已清空基准";break;
+                        case "CLOCK_UNVERIFIED":line="行情时间与北京时间或交易时段不符：不计算增量";break;
+                        default:line="建立新基准，等待下一有效快照";
+                    }
+                    output.setText(stock+" "+day+"\n"+line+"\n\n"+result);
+                }
+                status.setText("请求结束："+requestClock()+"；30秒后再请求");
+                ui.postDelayed(monitorTick,30000);
+            });
+        });
+    }
     private void depthDialog(){
-        if(busy||destroyed||!foreground)return;
+        if(busy||monitoring||destroyed||!foreground)return;
         LinearLayout inputs=new LinearLayout(this);inputs.setOrientation(LinearLayout.VERTICAL);
         EditText stock=new EditText(this),offset=new EditText(this);
         stock.setHint("主板股票代码（6位）");stock.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -160,7 +238,7 @@ public final class LeaderWatchActivity extends Activity {
             }).show();
     }
     private void loadDepth(String stock,int start){
-        if(busy||destroyed||!foreground)return;
+        if(busy||monitoring||destroyed||!foreground)return;
         final String token=key.getText().toString().trim(),day=date.getText().toString().trim();
         if(token.isEmpty()||!stock.matches("(60|00)[0-9]{4}")||start<0||start>1000000||!validDate(day)||day.compareTo(today())>0){status.setText("请检查密钥、主板代码、日期与起始序号");return;}
         auto.setChecked(false);busy=true;refresh.setEnabled(false);auctionButton.setEnabled(false);depthButton.setEnabled(false);
@@ -282,6 +360,6 @@ public final class LeaderWatchActivity extends Activity {
         return s.toString();
     }
     @Override protected void onStart(){super.onStart();foreground=true;if(auto!=null&&auto.isChecked()){ui.removeCallbacks(tick);ui.post(tick);}}
-    @Override protected void onStop(){foreground=false;ui.removeCallbacks(tick);super.onStop();}
+    @Override protected void onStop(){foreground=false;ui.removeCallbacks(tick);stopMonitor("页面离开，连续观察已停止");super.onStop();}
     @Override protected void onDestroy(){destroyed=true;worker.shutdownNow();ui.removeCallbacksAndMessages(null);super.onDestroy();}
 }
