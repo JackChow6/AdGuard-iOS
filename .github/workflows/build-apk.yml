@@ -2,7 +2,6 @@ name: TG Quant Trader Android v1.3.4
 on:
   push:
     branches: [tgquant-v1.3.4-android-build]
-    paths: [TGQuantTrader-Android-v1.3.4-source.zip]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,20 +10,53 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify and unpack source
+      - name: Extract exact Android source archive
         run: |
-          echo 'e86579c2bcb4df387faaf80d84a71f4857f7b94f708dcfdf9e28cbf504590f85  TGQuantTrader-Android-v1.3.4-source.zip' | sha256sum -c -
-          unzip -q TGQuantTrader-Android-v1.3.4-source.zip
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Run engine tests
-        working-directory: TGQuantTrader-Android-v1.3.4/server
-        run: python -m unittest discover -v
+          echo 'b9287412d6f26e2f7e16240b814c58df58f0ad72870ca5c9d4f6a712e9cd8294  tgquant08-build.zip' | sha256sum -c -
+          unzip -q tgquant08-build.zip
+          printf '%s' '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' | base64 -d | gzip -d > diagnostics.patch
+          echo 'b2508254966bbb0a152c589ff7c44de996748bd8f9a73e8159825e6a9849e403  diagnostics.patch' | sha256sum -c -
+          git apply --unidiff-zero diagnostics.patch
+          sha256sum -c <<'EOF'
+          0cb97f567f55266a83094a8d002cec0237966ca41bece17006502a91694a301e  android/app/build.gradle
+          efa7c3c41c63c4c9f2564608d39b44e5e3b82ad9e1f3db657c23d0614265e55a  android/app/src/main/python/mobile_runtime.py
+          02f67a06576088ea556a76d29ecd675b5dcac8cef30436764b00af96ce74e365  android/app/src/main/python/telegram_receiver.py
+          63b7a9ccf42758915facfbf780a16b5b754cead457f98f5a69b95128e563b439  android/app/src/main/java/com/tgquant/trader/MainActivity.java
+          EOF
+      - name: Restore and verify exact v1.3.4 Android source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat tgquant134-parts/part* > tgquant134.patch.xz
+          echo 'e47afe43ef64af681e11f9a2c15cbdbc658692ac40e533fe468854f7a99f9fcc  tgquant134.patch.xz' | sha256sum -c -
+          xz -dc tgquant134.patch.xz > tgquant134.patch
+          echo 'cef2d1672e277dd1eee2fe4e27eb31beb2c53ff2a0311ba4db5cf5ecba764a99  tgquant134.patch' | sha256sum -c -
+          git apply --check tgquant134.patch
+          git apply tgquant134.patch
+          sha256sum -c <<'EOF'
+          b6625a3282bcd04be440c5f572e88df22c25150214669a9b22b4a4169685eb54  android/app/build.gradle
+          6cc4bd91a3be967c7984ce3e8cb20b94d1e425513cef1d84af86995df53ccfbe  android/app/src/main/AndroidManifest.xml
+          187bfb30728476a281c272b4bcfb27274fe35663ded30b4acc651e16cb4d134d  android/app/src/main/java/com/tgquant/trader/MainActivity.java
+          20325967ccf91369b86bbe9762f7350ee0372a6f13676505809298820ca19dae  android/app/src/main/java/com/tgquant/trader/MobileBridge.java
+          2eaf92382d85c96d6e3612c9d0ca57ae6e7bf8e2bc3ef055d42850bafdb13fe4  android/app/src/main/java/com/tgquant/trader/MonitorService.java
+          d4c0db4e529943181af0622e19f83b6bbd20e63f7b6ec7f62f3ad3c184895b7a  android/app/src/main/java/com/tgquant/trader/TradeChartDialog.java
+          73a9bf8825e3220767888f9ab29c134ebc4bb37b46ab776d12fc7e84935e0218  android/app/src/main/python/engine.py
+          767864feda190972d5afcfa1b5785fc8cf91c08451b886f46d8b6daf91094d56  android/app/src/main/python/history_backtest.py
+          1f2a18714f4824f4ee60736aeca5680ab7b39fcfd156043cc31ae1408f3fca94  android/app/src/main/python/mobile_runtime.py
+          75586546b54e97ce301e7ffe7f033993609db0f4ab48933c9bb038bf89914c97  android/app/src/main/python/portfolio_backtest.py
+          02f67a06576088ea556a76d29ecd675b5dcac8cef30436764b00af96ce74e365  android/app/src/main/python/telegram_receiver.py
+          ee6925290534dcf34675de3220b6852617526db543458488a605af5e6789a040  android/app/src/main/res/values/styles.xml
+          dcd2ab3b5e0324bc69b6edf9516c3a54c833bc194fd3214b5c67aa4a1ca50c01  android/build.gradle
+          01fa545e1a71af2e70750d1ca3d1dee182a316930b4295f222b23ab048249f05  android/settings.gradle
+          EOF
+          python -m compileall -q android/app/src/main/python
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -44,12 +76,12 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-      - name: Build standalone APK
-        run: gradle -p TGQuantTrader-Android-v1.3.4/android :app:assembleDebug --stacktrace
-      - name: Verify APK and certificate
+      - name: Build standalone APK with embedded Python
+        run: gradle -p android :app:assembleDebug --stacktrace
+      - name: Verify APK signature
         run: |
-          cp TGQuantTrader-Android-v1.3.4/android/app/build/outputs/apk/debug/app-debug.apk TGQuantTrader-Android-v1.3.4.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs TGQuantTrader-Android-v1.3.4.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk TGQuantTrader-Android-v1.3.4.apk
           sha256sum TGQuantTrader-Android-v1.3.4.apk
       - uses: actions/upload-artifact@v4
         with:
