@@ -47,6 +47,11 @@ jobs:
           mkdir -p /tmp/depth-tests
           javac -d /tmp/depth-tests stock-android-overlay/DepthResearch.java stock-android-overlay/DepthResearchTest.java
           java -cp /tmp/depth-tests cn.stockassistant.pro.DepthResearchTest
+      - name: Continuous depth monitor tests
+        run: |
+          mkdir -p /tmp/depth-monitor-tests
+          javac -d /tmp/depth-monitor-tests stock-android-overlay/DepthResearch.java stock-android-overlay/DepthMonitor.java stock-android-overlay/DepthMonitorTest.java
+          java -cp /tmp/depth-monitor-tests cn.stockassistant.pro.DepthMonitorTest
       - name: Pure Java tests
         run: |
           cd "$RUNNER_TEMP/stock/StockAssistantPro"
@@ -62,6 +67,6 @@ jobs:
           gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: StockAssistantPro-v1.2-observation-debug
+          name: StockAssistantPro-v1.2.1-observation-debug
           path: ${{ runner.temp }}/stock/StockAssistantPro/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
