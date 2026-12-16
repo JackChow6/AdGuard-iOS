@@ -1,8 +1,8 @@
-name: TG Quant Trader Android v1.3.1
+name: TG Quant Trader Android v1.3.4
 on:
   push:
-    branches: [tgquant-v1.3.1-android-build]
-    paths: [TGQuantTrader-Android-v1.3.1-source.zip]
+    branches: [tgquant-v1.3.4-android-build]
+    paths: [TGQuantTrader-Android-v1.3.4-source.zip]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,13 +13,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify and unpack source
         run: |
-          echo 'bd584914811f16b62bc100ba87b5f7df02320df33254439c36f039c4c44bc572  TGQuantTrader-Android-v1.3.1-source.zip' | sha256sum -c -
-          unzip -q TGQuantTrader-Android-v1.3.1-source.zip
+          echo 'e86579c2bcb4df387faaf80d84a71f4857f7b94f708dcfdf9e28cbf504590f85  TGQuantTrader-Android-v1.3.4-source.zip' | sha256sum -c -
+          unzip -q TGQuantTrader-Android-v1.3.4-source.zip
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - name: Run engine tests
-        working-directory: TGQuantTrader-Android-v1.3.1/server
+        working-directory: TGQuantTrader-Android-v1.3.4/server
         run: python -m unittest discover -v
       - uses: actions/setup-java@v4
         with:
@@ -45,14 +45,14 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
       - name: Build standalone APK
-        run: gradle -p TGQuantTrader-Android-v1.3.1/android :app:assembleDebug --stacktrace
+        run: gradle -p TGQuantTrader-Android-v1.3.4/android :app:assembleDebug --stacktrace
       - name: Verify APK and certificate
         run: |
-          cp TGQuantTrader-Android-v1.3.1/android/app/build/outputs/apk/debug/app-debug.apk TGQuantTrader-Android-v1.3.1.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs TGQuantTrader-Android-v1.3.1.apk
-          sha256sum TGQuantTrader-Android-v1.3.1.apk
+          cp TGQuantTrader-Android-v1.3.4/android/app/build/outputs/apk/debug/app-debug.apk TGQuantTrader-Android-v1.3.4.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs TGQuantTrader-Android-v1.3.4.apk
+          sha256sum TGQuantTrader-Android-v1.3.4.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: TGQuantTrader-Android-v1.3.1
-          path: TGQuantTrader-Android-v1.3.1.apk
+          name: TGQuantTrader-Android-v1.3.4
+          path: TGQuantTrader-Android-v1.3.4.apk
           if-no-files-found: error
