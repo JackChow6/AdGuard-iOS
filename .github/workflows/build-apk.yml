@@ -1,7 +1,7 @@
-name: TG Quant Trader Android v1.3.4
+name: TG Quant Trader Android v1.3.5
 on:
   push:
-    branches: [tgquant-v1.3.4-android-build]
+    branches: [tgquant-v1.3.5-android-build]
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,6 +50,19 @@ jobs:
           01fa545e1a71af2e70750d1ca3d1dee182a316930b4295f222b23ab048249f05  android/settings.gradle
           EOF
           python -m compileall -q android/app/src/main/python
+      - name: Apply and verify v1.3.5 cache acceleration
+        run: |
+          base64 -d tgquant135.patch.xz.b64 | xz -dc > tgquant135.patch
+          echo '9bde1fe86d364dcdf39553d17290c2a3f522de53777c3eb8aacfe420f002ab6f  tgquant135.patch' | sha256sum -c -
+          git apply --check tgquant135.patch
+          git apply tgquant135.patch
+          sha256sum -c <<'EOF'
+          c62199a6a5b82cacda31678943ca4c8a053cc55694c62d08958199b7a710ec17  android/app/build.gradle
+          c5eaca79f8ba8164b390bbb2ffc3f787d9f0064da733f0d9f6a0ae979f235804  android/app/src/main/java/com/tgquant/trader/MainActivity.java
+          959807bfd2bba39c69803ac1428da8715bb691f93a673c823437206355156efc  android/app/src/main/python/history_backtest.py
+          532cf0873192303750529d5d442b0faf8295c03d600c7234a2a6ece240fabc42  android/app/src/main/python/mobile_runtime.py
+          EOF
+          python -m compileall -q android/app/src/main/python
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -81,10 +94,10 @@ jobs:
       - name: Verify APK signature
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk TGQuantTrader-Android-v1.3.4.apk
-          sha256sum TGQuantTrader-Android-v1.3.4.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk TGQuantTrader-Android-v1.3.5.apk
+          sha256sum TGQuantTrader-Android-v1.3.5.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: TGQuantTrader-Android-v1.3.4
-          path: TGQuantTrader-Android-v1.3.4.apk
+          name: TGQuantTrader-Android-v1.3.5
+          path: TGQuantTrader-Android-v1.3.5.apk
           if-no-files-found: error
