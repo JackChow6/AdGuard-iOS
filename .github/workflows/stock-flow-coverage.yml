@@ -10,6 +10,7 @@ on:
       - 'stock-research/v103_auction_pilot.py'
       - 'stock-research/v104_auction_confirm.py'
       - 'stock-research/v12_depth_audit.py'
+      - 'stock-research/v13_opening_tape.py'
       - '.github/workflows/stock-flow-coverage.yml'
   workflow_dispatch:
 permissions:
@@ -33,6 +34,7 @@ jobs:
           python stock-research/v102_seal_coverage.py --selftest
           python stock-research/v103_auction_pilot.py --selftest
           python stock-research/v104_auction_confirm.py --selftest
+          python stock-research/v13_opening_tape.py --selftest
       - name: Restore sample and calendar
         uses: actions/download-artifact@v4
         with:
@@ -49,7 +51,7 @@ jobs:
           run-id: 49586976669
       - name: Install public minute data client
         run: python -m pip install baostock
-      - name: Depth and historical trade pagination audit
+      - name: Opening 30-minute trade study
         env:
           KLINE_API_KEY: ${{ secrets.KLINE_API_KEY || 'kline_9c9a2831a292f1dd' }}
         run: |
@@ -58,8 +60,9 @@ jobs:
             exit 0
           fi
           echo "::add-mask::$KLINE_API_KEY"
-          python -u stock-research/v12_depth_audit.py
+          python -u stock-research/v13_opening_tape.py
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            python -u stock-research/v12_depth_audit.py
             python -u stock-research/v104_auction_confirm.py
             python -u stock-research/v103_auction_pilot.py
             python -u stock-research/v102_seal_coverage.py
@@ -113,5 +116,12 @@ jobs:
         with:
           name: stock-depth-audit-report
           path: stock-depth-audit/
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-opening-tape-report
+          path: stock-tape-study/
           if-no-files-found: warn
           retention-days: 30
