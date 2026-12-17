@@ -1,0 +1,49 @@
+name: Publish verified TG148
+on:
+  push:
+    branches: [tgquant-v148-download]
+    paths: ['.github/workflows/tg148-download.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49984760033
+          github-token: ${{ github.token }}
+          name: TGQuantTrader-v1.4.8-private-unsigned
+          path: original
+      - name: Verify and assemble original signed APK
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,json,lzma,pathlib
+          x=next(pathlib.Path('original').glob('*.apk')).read_bytes()
+          raw=''.join(p.read_text().strip() for p in sorted(pathlib.Path('tg148-release').glob('part*')))
+          ops=json.loads(lzma.decompress(base64.b64decode(raw)))
+          pathlib.Path('TG148.apk').write_bytes(b''.join(bytes.fromhex(h)+x[p:p+n] for h,p,n in ops))
+          PY
+          echo '0f9aa5f4a47e6ba5970eec608394ff79a8d719f10b45ae050c1bca033b8f9168  TG148.apk' | sha256sum -c -
+          zip -q TG148.zip TG148.apk
+          sha256sum TG148.apk TG148.zip > TG148-SHA256.txt
+      - name: Publish versioned files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create tgquant-v1.4.8-signed TG148.apk TG148.zip TG148-SHA256.txt --target "$GITHUB_SHA" --latest=false --title 'TGQuantTrader Android v1.4.8' --notes 'Signed Android APK and ZIP. Live trading disabled by default. Offline tests only. Verify in Demo before use.'
+      - name: Check public downloads without credentials
+        run: |
+          set -euo pipefail
+          mkdir check
+          cd check
+          for f in TG148.apk TG148.zip; do
+            curl -fLsS --retry 4 --retry-all-errors "https://github.com/JackChow6/AdGuard-iOS/releases/download/tgquant-v1.4.8-signed/$f" -o "$f"
+          done
+          sha256sum -c ../TG148-SHA256.txt
+          unzip -tq TG148.zip
