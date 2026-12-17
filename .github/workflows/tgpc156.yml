@@ -84,9 +84,9 @@ jobs:
           import subprocess,base64,lzma,hashlib
           from pathlib import Path
           diff=lzma.decompress(base64.b64decode(''.join(p.read_text().strip() for p in sorted(Path('pc156').glob('part*')))))
-          assert hashlib.sha256(diff).hexdigest()=='75a049883a58932923ae9a71d372dcf1b420536576448abeda154ad34f3d9a33'
+          assert hashlib.sha256(diff).hexdigest()=='02617779435b64acd0abe3d9bc9853cc0aba6575ee9e72e38a266d1f2c9a0afd'
           subprocess.run(['git','-c','core.autocrlf=false','apply','--directory=desktop','--whitespace=nowarn','-'],input=diff,check=True)
-          for path,digest in {'README.txt': '77a3fb901e42a5e584331a13ea2005089668854a8647b39b1972ae982a8722e4', 'core/binance_trade.py': 'cf6409517fbdf24ea6d2d04d393abfe22a178a86dee2e824254863ef5095b85a', 'core/desktop.py': 'da29e08a4b57a15d1e5c879956df518c16c4a4d4bf0bd95bb49478f85219dbf1', 'core/workspace_ui.py': 'fc5d07b19607259192fc55679732faaf9925b11a58146e7e60a85a4f23ec73ae'}.items():
+          for path,digest in {'README.txt': '77a3fb901e42a5e584331a13ea2005089668854a8647b39b1972ae982a8722e4', 'core/binance_trade.py': 'cf6409517fbdf24ea6d2d04d393abfe22a178a86dee2e824254863ef5095b85a', 'core/desktop.py': '3d5ada80c1ba236bbacf8596c4a92d9a0600239be93660e25d2a78556185f99c', 'core/workspace_ui.py': 'b859c45689ea0252718a1321b5e1385d1d65b68ce7a5ca08ce55293fea7ab885'}.items():
               assert hashlib.sha256((Path('desktop')/path).read_bytes()).hexdigest()==digest,path
       - name: Build native Windows release
         shell: pwsh
