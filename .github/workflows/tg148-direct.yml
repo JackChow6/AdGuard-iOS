@@ -1,0 +1,44 @@
+name: Check TG148 alternate download routes
+on:
+  push:
+    branches: [tgquant-v148-download]
+    paths: ['.github/workflows/tg148-direct.yml']
+permissions:
+  contents: write
+jobs:
+  direct:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify previously published signed APK
+        run: |
+          mkdir -p "$RUNNER_TEMP/mobile"
+          cd "$RUNNER_TEMP/mobile"
+          curl -fsSL --retry 3 https://github.com/JackChow6/AdGuard-iOS/releases/download/tgquant-v1.4.8-signed/TG148.apk -o TG148.apk
+          echo '0f9aa5f4a47e6ba5970eec608394ff79a8d719f10b45ae050c1bca033b8f9168  TG148.apk' | sha256sum -c -
+          python3 -m zipfile -c TG148.zip TG148.apk
+          sha256sum TG148.* > SHA256SUMS
+      - name: Add only the two public files and checksums to isolated download branch
+        run: |
+          git switch --orphan tg148-mobile
+          cp "$RUNNER_TEMP/mobile/"* .
+          git add -f TG148.apk TG148.zip SHA256SUMS
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m 'TG148 signed mobile downloads'
+          git push origin HEAD:refs/heads/tg148-mobile
+      - name: Independently check anonymous download routes
+        run: |
+          check_url() {
+            local url="$1" out="$2"
+            if curl -fLsS --max-time 60 --retry 1 "$url" -o "$out" && cmp -s "$out" "${url##*/}"; then
+              echo "VERIFIED $url"
+            else
+              echo "FAILED $url"
+            fi
+          }
+          for domain in cdn.jsdelivr.net fastly.jsdelivr.net testingcf.jsdelivr.net; do
+            check_url "https://$domain/gh/JackChow6/AdGuard-iOS@tg148-mobile/TG148.zip" "$domain.test" &
+          done
+          for file in TG148.apk TG148.zip; do
+            check_url "https://raw.githubusercontent.com/JackChow6/AdGuard-iOS/tg148-mobile/$file" "$file.test" &
+          done
+          wait
