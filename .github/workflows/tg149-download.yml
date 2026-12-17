@@ -1,0 +1,77 @@
+name: Publish verified TG149
+on:
+  push:
+    branches: [tgquant-v149-download]
+    paths: ['.github/workflows/tg149-download.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50009425624
+          github-token: ${{ github.token }}
+          name: TGQuantTrader-v1.4.9-private-unsigned
+          path: original
+      - name: Verify and assemble original signed APK
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64,json,lzma,pathlib
+          x=next(pathlib.Path('original').glob('*.apk')).read_bytes()
+          raw=''.join(p.read_text().strip() for p in sorted(pathlib.Path('tg149-release').glob('part*')))
+          ops=json.loads(lzma.decompress(base64.b64decode(raw)))
+          pathlib.Path('TG149.apk').write_bytes(b''.join(bytes.fromhex(h)+x[p:p+n] for h,p,n in ops))
+          PY
+          echo '20b85d9609e3642e88c2a9eb675f0bafdaa6094617c4a608d7fc105e6540409e  TG149.apk' | sha256sum -c -
+          zip -q TG149.zip TG149.apk
+          sha256sum TG149.apk TG149.zip > TG149-SHA256.txt
+      - name: Publish versioned files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create tgquant-v1.4.9-signed TG149.apk TG149.zip TG149-SHA256.txt --target "$GITHUB_SHA" --latest=false --title 'TGQuantTrader Android v1.4.9' --notes 'Signed Android APK and ZIP. Live trading disabled by default. Offline tests only. Verify in Demo before use.'
+      - name: Check public downloads without credentials
+        run: |
+          set -euo pipefail
+          mkdir check
+          cd check
+          for f in TG149.apk TG149.zip; do
+            curl -fLsS --retry 4 --retry-all-errors "https://github.com/JackChow6/AdGuard-iOS/releases/download/tgquant-v1.4.9-signed/$f" -o "$f"
+          done
+          sha256sum -c ../TG149-SHA256.txt
+          unzip -tq TG149.zip
+
+      - name: Prepare verified copies
+        run: |
+          mkdir -p "$RUNNER_TEMP/mobile"
+          mv TG149.apk TG149.zip "$RUNNER_TEMP/mobile/"
+          mv TG149-SHA256.txt "$RUNNER_TEMP/mobile/SHA256SUMS"
+      - name: Add only the two public files and checksums to isolated download branch
+        run: |
+          git switch --orphan tg149-mobile
+          cp "$RUNNER_TEMP/mobile/"* .
+          git add -f TG149.apk TG149.zip SHA256SUMS
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m 'TG149 signed mobile downloads'
+          git push origin HEAD:refs/heads/tg149-mobile
+      - name: Independently check anonymous download routes
+        run: |
+          check_url() {
+            local url="$1" out="$2"
+            if curl -fLsS --max-time 60 --retry 1 "$url" -o "$out" && cmp -s "$out" "${url##*/}"; then
+              echo "VERIFIED $url"
+            else
+              echo "FAILED $url"
+            fi
+          }
+          for domain in cdn.jsdelivr.net fastly.jsdelivr.net testingcf.jsdelivr.net; do
+            check_url "https://$domain/gh/JackChow6/AdGuard-iOS@tg149-mobile/TG149.zip" "$domain.test" &
+          done
+          for file in TG149.apk TG149.zip; do
+            check_url "https://raw.githubusercontent.com/JackChow6/AdGuard-iOS/tg149-mobile/$file" "$file.test" &
+          done
+          wait
