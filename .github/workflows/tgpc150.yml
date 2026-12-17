@@ -1,0 +1,81 @@
+name: TGQuant Windows 1.5.0
+on:
+  push:
+    branches: [tgquant-pc-v1.5.0]
+    paths: ['.github/workflows/tgpc150.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Verify Windows source
+        shell: python
+        run: |
+          from pathlib import Path
+          import base64,hashlib,io,tarfile
+          b=base64.b64decode(''.join(p.read_text().strip() for p in sorted(Path('pc150').glob('part*'))))
+          assert hashlib.sha256(b).hexdigest()=='c66afc7d2f6223fdf870c1f9a8665d61c71417729917a5681009e44a6dadd57f'
+          with tarfile.open(fileobj=io.BytesIO(b),mode='r:xz') as arc:arc.extractall('desktop',filter='data')
+      - name: Build native Windows release
+        shell: pwsh
+        run: ./desktop/build.ps1
+      - name: Test two folders, DPAPI session restore, group settings and launcher
+        working-directory: desktop
+        shell: python
+        run: |
+          import os,subprocess,shutil,sys,pathlib,tempfile,time,json
+          from pathlib import Path
+          base=Path(tempfile.mkdtemp())
+          env=dict(os.environ,LOCALAPPDATA=str(base/'本地数据'))
+          test=Path(env['LOCALAPPDATA'])/'TGQuantTrader'/'test-upgrade-only'
+          for folder,mode in [('旧 版本','seed'),('新 版本','check')]:
+              d=base/folder
+              shutil.copytree('output',d)
+              r=subprocess.run([str(d/'app/TGQuantTrader.exe'),'--test-'+mode],env=env,cwd=d,timeout=55)
+              if (test/'error.txt').exists():print((test/'error.txt').read_text(encoding='utf-8'))
+              assert r.returncode==0 and (test/(mode+'.ok')).exists(),(mode,r.returncode)
+              print('Offline EXE test passed:',mode)
+              if mode=='seed':shutil.rmtree(d)
+          profile=test.parent/'profile'
+          profile.mkdir()
+          (profile/'fapi-cooldown.json').write_text(json.dumps(dict(code=418,until=time.time()+3600,strikes=1,estimated=False)))
+          subprocess.run(['cmd.exe','/d','/c','Start.cmd'],cwd=d,env=env,timeout=20,check=True)
+          for _ in range(45):
+              if (profile/'trading.db').exists():break
+              time.sleep(1)
+          assert (profile/'trading.db').exists(),'launcher did not create database'
+          time.sleep(3)
+          subprocess.run(['powershell','-NoProfile','-Command',"""$p=Get-Process TGQuantTrader -ErrorAction Stop; $p|Select-Object Id,MainWindowTitle; if(-not ($p.MainWindowTitle -like '*TG Quant Trader*')){exit 1}; $p.CloseMainWindow(); if(-not $p.WaitForExit(18000)){exit 2}"""],check=True,timeout=35)
+          print('Start.cmd and graceful exit OK')
+      - name: Package
+        working-directory: desktop
+        shell: python
+        run: |
+          import hashlib,zipfile,pathlib
+          from pathlib import Path
+          output=Path('output')
+          target=Path('TGQuantTrader-Windows-v1.5.0.zip')
+          with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p in output.rglob('*'):
+                  if p.is_file():
+                      assert p.suffix.lower() not in ('.db','.dpapi','.session','.p12','.pass')
+                      z.write(p,Path('TGQuantTrader')/p.relative_to(output))
+          print(target.stat().st_size,hashlib.sha256(target.read_bytes()).hexdigest())
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TGQuant-Windows-150
+          path: desktop/TGQuantTrader-Windows-v1.5.0.zip
+          if-no-files-found: error
+          retention-days: 7
