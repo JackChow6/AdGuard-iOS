@@ -1,0 +1,46 @@
+name: Publish Windows 1.5.2 portable package
+on:
+  push:
+    branches: [tgquant-pc-v1.5.2]
+    paths: ['.github/workflows/tgpc152-download.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50040851599
+          name: TGQuant-Windows-152
+          path: pc-out
+      - name: Verify Windows zip
+        run: |
+          cd pc-out
+          echo '30ab66d3554bab07cf4fb5d133a7dca31a2e0a4222788fde6621ecff2254a0c1  TGQuantTrader-Windows-v1.5.2.zip' > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          unzip -tq TGQuantTrader-Windows-v1.5.2.zip
+      - name: Publish tested portable application
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create tgquant-pc-v1.5.2-win pc-out/* --target "$GITHUB_SHA" --latest=false --title "TGQuantTrader Windows 1.5.2 x64" --notes "Extract the complete ZIP and open Start.cmd. Stores Telegram session encrypted for the current Windows account. No Authenticode signature. Offline tests only. Automatic live trading disabled by default."
+          git switch --orphan tgpc152-files
+          cp pc-out/* .
+          git add -f TGQuantTrader-Windows-v1.5.2.zip SHA256SUMS
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m 'Portable Windows 1.5.2 package with checksums'
+          git push origin HEAD:refs/heads/tgpc152-files
+      - name: Verify public routes
+        run: |
+          check(){
+            local file=TGQuantTrader-Windows-v1.5.2.zip
+            if curl -fsSL --max-time 60 --retry 2 --retry-all-errors "$1/$file" -o "$2" && cmp -s "$2" "$file"; then echo "VERIFIED $1/$file"; else echo "FAILED $1/$file"; fi
+          }
+          check https://github.com/JackChow6/AdGuard-iOS/releases/download/tgquant-pc-v1.5.2-win gh.zip &
+          check https://cdn.jsdelivr.net/gh/JackChow6/AdGuard-iOS@tgpc152-files cdn.zip &
+          check https://fastly.jsdelivr.net/gh/JackChow6/AdGuard-iOS@tgpc152-files fast.zip &
+          check https://raw.githubusercontent.com/JackChow6/AdGuard-iOS/tgpc152-files raw.zip &
+          wait
