@@ -27,7 +27,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create tgquant-pc-v1.5.7-win pc-out/* --target "$GITHUB_SHA" --latest=false --title "TGQuantTrader Windows 1.5.7 x64" --notes "Extract the complete ZIP and open Start.cmd. Stores Telegram session encrypted for the current Windows account. No Authenticode signature. Offline tests only. Automatic live trading disabled by default. Private order updates trigger reconciliation with polling fallback. Optional GTC entries can remain active while offline. Protection requires the app to be connected and authorized. Partial fills cancel the remainder before protective orders are submitted."
+          tag=tgquant-pc-v1.5.7-win
+          for delay in 0 4 10; do
+            sleep "$delay"
+            if gh release view "$tag" --json tagName; then
+              gh release upload "$tag" pc-out/* || true
+              break
+            fi
+            gh release create tgquant-pc-v1.5.7-win pc-out/* --target "$GITHUB_SHA" --latest=false --title "TGQuantTrader Windows 1.5.7 x64" --notes "Extract the complete ZIP and open Start.cmd. Stores Telegram session encrypted for the current Windows account. No Authenticode signature. Offline tests only. Automatic live trading disabled by default. Private order updates trigger reconciliation with polling fallback. Optional GTC entries can remain active while offline. Protection requires the app to be connected and authorized. Partial fills cancel the remainder before protective orders are submitted." && break
+          done
           git switch --orphan tgpc157-files
           cp pc-out/* .
           git add -f TGQuantTrader-Windows-v1.5.7.zip SHA256SUMS
