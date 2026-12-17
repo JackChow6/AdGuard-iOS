@@ -74,9 +74,9 @@ jobs:
           import subprocess,base64,lzma,hashlib
           from pathlib import Path
           diff=lzma.decompress(base64.b64decode(''.join(p.read_text().strip() for p in sorted(Path('pc155').glob('part*')))))
-          assert hashlib.sha256(diff).hexdigest()=='6e5774374d17060200a7f504b11dc4c8f3c52106261cd7bee5e2ad2277e8b477'
+          assert hashlib.sha256(diff).hexdigest()=='d17c48fe5cd5ba78eb3431801d200050ecb8ecc54732291cd648b36b5b28f824'
           subprocess.run(['git','-c','core.autocrlf=false','apply','--directory=desktop','--whitespace=nowarn','-'],input=diff,check=True)
-          for path,digest in {'README.txt': '62ae8bb6ccde14e87f5401eec832d353baed3b171013eebd51ce932971e65220', 'core/binance_trade.py': 'cea5eda496d72218d626c06985a3b31d67ad7aefa0cb63e7a834966d68af82d7', 'core/desktop.py': '972734d7bdd5f62921240e1f4f1213b2d1a0d731c8e3798d8d898717bc8fea2e', 'core/entry_monitor.py': '9c9a52ea3a949c20d2b4d43d038cb4c3e5a01893f7a4011f9cb3766de7a14033', 'core/mobile_runtime.py': 'd139fbf5990c5e3aaba804a90ec9e9dd6d733d3943c249c75d5656fe22d8d980', 'core/telegram_receiver.py': '3cfaf331ccc3c4c4733f0524741942cbc4f4c9d3939f0d923f3e599992fafb88'}.items():
+          for path,digest in {'README.txt': '62ae8bb6ccde14e87f5401eec832d353baed3b171013eebd51ce932971e65220', 'core/binance_trade.py': 'cea5eda496d72218d626c06985a3b31d67ad7aefa0cb63e7a834966d68af82d7', 'core/desktop.py': '7ef5b03cf6d02ced0a7dfdf4de6f295e5b3c96ebbd9df2ad7896b36eef2fc51b', 'core/entry_monitor.py': '9c9a52ea3a949c20d2b4d43d038cb4c3e5a01893f7a4011f9cb3766de7a14033', 'core/mobile_runtime.py': 'd139fbf5990c5e3aaba804a90ec9e9dd6d733d3943c249c75d5656fe22d8d980', 'core/telegram_receiver.py': '3cfaf331ccc3c4c4733f0524741942cbc4f4c9d3939f0d923f3e599992fafb88'}.items():
               assert hashlib.sha256((Path('desktop')/path).read_bytes()).hexdigest()==digest,path
       - name: Build native Windows release
         shell: pwsh
