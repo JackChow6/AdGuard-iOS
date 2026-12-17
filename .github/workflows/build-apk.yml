@@ -1,7 +1,7 @@
-name: TG Quant Trader v1.4.7 private unsigned build
+name: TG Quant Trader v1.4.8 private unsigned build
 on:
   push:
-    branches: [tgquant-v1.4.7-private-unsigned]
+    branches: [tgquant-v1.4.8-private-unsigned]
   workflow_dispatch:
 permissions:
   contents: read
@@ -250,6 +250,20 @@ jobs:
           ebb79883daff15393c561b7aa8b66cfd6374e81f6c86cc4a73a636de788f4d49  android/app/src/main/python/telegram_receiver.py
           EOF
           python -m compileall -q android/app/src/main/python
+      - name: Apply and verify v1.4.8 private mainnet automation and dynamic TP
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat tgquant148-parts/part* | base64 -d | xz -dc > tgquant148.patch
+          echo '31ea185a7efa27f68608c2889a444acbcdb2f66197f1e3c2ea1c100cdb13cea8  tgquant148.patch' | sha256sum -c -
+          git apply --check tgquant148.patch
+          git apply tgquant148.patch
+          sha256sum -c <<'EOF'
+          67ea66b06fda92fbf9fe00060a451663339be826906816151f44d461d7312920  android/app/build.gradle
+          89a36733a29c5b28e20d703c9a7bea7ad8ae2e1a59c968d942de78c3daa581b6  android/app/src/main/java/com/tgquant/trader/MainActivity.java
+          b14600ea3dc4eae9ad64bdb41e837b83daee1d0c16796b5c1ae17d4a538af9c4  android/app/src/main/python/binance_trade.py
+          EOF
+          python -m compileall -q android/app/src/main/python
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -285,19 +299,19 @@ jobs:
           test -f "$APK"
           BT="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p private-unsigned
-          "$BT/zipalign" -P 16 -f 4 "$APK" private-unsigned/TGQuantTrader-v1.4.7-private-unsigned.apk
-          "$BT/zipalign" -c -P 16 4 private-unsigned/TGQuantTrader-v1.4.7-private-unsigned.apk
-          "$BT/aapt" dump badging private-unsigned/TGQuantTrader-v1.4.7-private-unsigned.apk > private-unsigned/badging.txt
-          grep -F "package: name='com.tgquant.trader.private' versionCode='32' versionName='1.4.7'" private-unsigned/badging.txt
+          "$BT/zipalign" -P 16 -f 4 "$APK" private-unsigned/TGQuantTrader-v1.4.8-private-unsigned.apk
+          "$BT/zipalign" -c -P 16 4 private-unsigned/TGQuantTrader-v1.4.8-private-unsigned.apk
+          "$BT/aapt" dump badging private-unsigned/TGQuantTrader-v1.4.8-private-unsigned.apk > private-unsigned/badging.txt
+          grep -F "package: name='com.tgquant.trader.private' versionCode='33' versionName='1.4.8'" private-unsigned/badging.txt
           if grep -q application-debuggable private-unsigned/badging.txt; then exit 1; fi
           grep -R -F 'db329e6cc7286e394eb04bd0be4e5d2a760d708e90c74c575661b84058cd6fb1' android/app/build/generated/source/buildConfig/release/
           cp "$BT/lib/apksigner.jar" private-unsigned/apksigner.jar
           cd private-unsigned
-          sha256sum TGQuantTrader-v1.4.7-private-unsigned.apk apksigner.jar badging.txt > SHA256SUMS
+          sha256sum TGQuantTrader-v1.4.8-private-unsigned.apk apksigner.jar badging.txt > SHA256SUMS
       - name: Upload unsigned artifact for local signing only
         uses: actions/upload-artifact@v4
         with:
-          name: TGQuantTrader-v1.4.7-private-unsigned
+          name: TGQuantTrader-v1.4.8-private-unsigned
           path: private-unsigned/
           if-no-files-found: error
           retention-days: 1
