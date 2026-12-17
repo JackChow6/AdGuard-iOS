@@ -14,7 +14,8 @@ rt=desktop.PC(profile)
 try:
     ui=desktop.App(root,rt)
     root.report_callback_exception=lambda *info:errors.append(''.join(traceback.format_exception(*info)))
-    root.geometry('1260x810+0+0')
+    root.maxsize(1920,1080)
+    root.geometry('1320x900+0+0')
     print('Fonts', [x for x in f.families() if 'YaHei' in x or 'SimSun' in x])
     s=rt.invoke('state')
     s['health'].update(telegram='已连接',market='已连接')
@@ -48,7 +49,10 @@ try:
         Image.frombuffer('RGB',(w,h),bmp.GetBitmapBits(True),'raw','BGRX',0,1).save(dst/f'page{tab}.png')
         mem.DeleteDC();base.DeleteDC();win32gui.ReleaseDC(hwnd,dc);win32gui.DeleteObject(bmp.GetHandle())
     root.geometry('1000x610+0+0')
-    for i in ui.tabs.tabs():ui.tabs.select(i);root.update()
+    for i in ui.tabs.tabs():
+        ui.tabs.select(i);root.update()
+        cv=ui.tabs.items[i][2]
+        print("Compact",i,cv.winfo_width(),cv.cget("scrollregion"))
     if errors:raise RuntimeError(errors[:2])
 finally:
     root.destroy();rt.finish()
