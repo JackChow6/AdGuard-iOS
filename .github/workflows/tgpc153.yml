@@ -1,0 +1,116 @@
+name: TGQuant Windows 1.5.3
+on:
+  push:
+    branches: [tgquant-pc-v1.5.3]
+    paths: ['.github/workflows/tgpc153.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Verify Windows source
+        shell: python
+        run: |
+          from pathlib import Path
+          import base64,hashlib,io,tarfile
+          b=base64.b64decode(''.join(p.read_text().strip() for p in sorted(Path('pc150').glob('part*'))))
+          assert hashlib.sha256(b).hexdigest()=='c66afc7d2f6223fdf870c1f9a8665d61c71417729917a5681009e44a6dadd57f'
+          with tarfile.open(fileobj=io.BytesIO(b),mode='r:xz') as arc:arc.extractall('desktop',filter='data')
+      - name: Apply and verify Windows 1.5.1 changes
+        shell: python
+        run: |
+          import subprocess,base64,lzma,hashlib
+          from pathlib import Path
+          diff=lzma.decompress(base64.b64decode(''.join(p.read_text().strip() for p in sorted(Path('pc151').glob('part*')))))
+          assert hashlib.sha256(diff).hexdigest()=='19b653d80a5bcb3bce9886743756307a5a4e63ee23a36b841c7ee9b5451b9683'
+          subprocess.run(['git','-c','core.autocrlf=false','apply','--directory=desktop','--whitespace=nowarn','-'],input=diff,check=True)
+          for path,digest in {'README.txt': '67079611c4af2b4cb76e0415e94809a071091a7cef921863f0434317bd6325cf', 'core/binance_trade.py': '43178360556b4ef4f302be1dc8d13a6a5ad3a811e8f3e1aa065705d780321bff', 'core/desktop.py': 'fa16b5338a700a82192360a2c0cb88ccccd4a6a0c9257e14885f873a8a109aa1', 'core/history_backtest.py': '6bc170efd3a410e33aaedd56d11dc4fe2fe0d76f2956552214b8a9cb001b92e6', 'core/ip_guard.py': '6080d43c07051e9bce9a1c9fec688a6b6d0a7260d39fb9ac01cf91cdcf28cb8f', 'core/mobile_runtime.py': '5dca0466ce4f8151a149395bb96de43a466dd5bf2dfe2fbbdd0c0f46d50b1951', 'core/network_watch.py': '295c7472edfd81c312bc90054e9de11c814075e1b52a8d097d40fafd3e5fd6e3', 'requirements.txt': 'cb5b6de50fe2747b999a5b7af71eb692b17b57c8a06c74407c52a46db478219f'}.items():
+              assert hashlib.sha256((Path('desktop')/path).read_bytes()).hexdigest()==digest,path
+      - name: Apply and verify Windows 1.5.2 changes
+        shell: python
+        run: |
+          import subprocess,base64,lzma,hashlib
+          from pathlib import Path
+          diff=lzma.decompress(base64.b64decode(''.join(p.read_text().strip() for p in sorted(Path('pc152').glob('part*')))))
+          assert hashlib.sha256(diff).hexdigest()=='560d099dd172b09c86a08a2be3a306c25ede96d6587f47be3d4778247eed0e33'
+          subprocess.run(['git','-c','core.autocrlf=false','apply','--directory=desktop','--whitespace=nowarn','-'],input=diff,check=True)
+          for path,digest in {'README.txt': 'e097d12e2021c9982d5606de65619da61b067b9041a6f1103f84ff87f85115be', 'core/binance_trade.py': '3e3ef504e65a2f95917a510be574b82516da8f4e6d3f7f6da6384a940aa25f29', 'core/desktop.py': 'e9afc4847b0f90a559d0abe9e73ee360e8ebc8157a45f9f6251e839656443c26', 'core/tp_settings.py': '1731f170e05aa48cdb5d3ab456acfa1df79571e0140644de0f4b1a3c904c0fe8'}.items():
+              assert hashlib.sha256((Path('desktop')/path).read_bytes()).hexdigest()==digest,path
+      - name: Apply and verify Windows 1.5.3 changes
+        shell: python
+        run: |
+          import subprocess,base64,lzma,hashlib
+          from pathlib import Path
+          diff=lzma.decompress(base64.b64decode(''.join(p.read_text().strip() for p in sorted(Path('pc153').glob('part*')))))
+          assert hashlib.sha256(diff).hexdigest()=='4b3d8a96d202a31d6662ce79d2cd1cbabcf98291785c0348a1585d8c124195b7'
+          subprocess.run(['git','-c','core.autocrlf=false','apply','--directory=desktop','--whitespace=nowarn','-'],input=diff,check=True)
+          for path,digest in {'README.txt': '7deb97a044a2dee1b3d5c0acb97ff49e016e1550ce16fcbb0f8d86baed083360', 'core/binance_trade.py': '97d6936f6aba12e8bd19773cf634be71a59f6830e6e2907c227d6c64d7cabd41', 'core/desktop.py': '2c59fe5b4bc5b91d391dadcc64be198f0d886cf0304ec31a72a3d9cb1271a7a9', 'core/mobile_runtime.py': '6297708ee2795d018c04f12af084c8fce87f41e8709318296868e44dae379e2d', 'core/telegram_receiver.py': '49162d57782d4ad8d1ce1f13e9bb684477f64e5669df67c7e37d763e948cc4a1'}.items():
+              assert hashlib.sha256((Path('desktop')/path).read_bytes()).hexdigest()==digest,path
+      - name: Build native Windows release
+        shell: pwsh
+        run: ./desktop/build.ps1
+      - name: Test two folders, DPAPI session restore, group settings and launcher
+        working-directory: desktop
+        shell: python
+        run: |
+          import os,subprocess,shutil,sys,pathlib,tempfile,time,json
+          from pathlib import Path
+          base=Path(tempfile.mkdtemp())
+          env=dict(os.environ,LOCALAPPDATA=str(base/'本地数据'))
+          test=Path(env['LOCALAPPDATA'])/'TGQuantTrader'/'test-upgrade-only'
+          import urllib.request,zipfile
+          with urllib.request.urlopen('https://github.com/JackChow6/AdGuard-iOS/releases/download/tgquant-pc-v1.5.2-win/TGQuantTrader-Windows-v1.5.2.zip',timeout=80) as src: binary=src.read()
+          import hashlib,io
+          assert hashlib.sha256(binary).hexdigest()=='30ab66d3554bab07cf4fb5d133a7dca31a2e0a4222788fde6621ecff2254a0c1'
+          with zipfile.ZipFile(io.BytesIO(binary)) as archive: archive.extractall(base/'old')
+          for folder,mode in [('旧 版本','seed'),('新 版本','check')]:
+              d=base/folder
+              shutil.copytree(base/'old'/'TGQuantTrader' if mode=='seed' else 'output',d)
+              r=subprocess.run([str(d/'app/TGQuantTrader.exe'),'--test-'+mode],env=env,cwd=d,timeout=55)
+              if (test/'error.txt').exists():print((test/'error.txt').read_text(encoding='utf-8'))
+              assert r.returncode==0 and (test/(mode+'.ok')).exists(),(mode,r.returncode)
+              print('Offline EXE test passed:',mode)
+              if mode=='seed':shutil.rmtree(d)
+          profile=test.parent/'profile'
+          profile.mkdir()
+          (profile/'fapi-cooldown.json').write_text(json.dumps(dict(code=418,until=time.time()+3600,strikes=1,estimated=False)))
+          subprocess.run(['cmd.exe','/d','/c','Start.cmd'],cwd=d,env=env,timeout=20,check=True)
+          for _ in range(45):
+              if (profile/'trading.db').exists():break
+              time.sleep(1)
+          assert (profile/'trading.db').exists(),'launcher did not create database'
+          time.sleep(3)
+          subprocess.run(['powershell','-NoProfile','-Command',"""$p=Get-Process TGQuantTrader -ErrorAction Stop; $p|Select-Object Id,MainWindowTitle; if(-not ($p.MainWindowTitle -like '*TG Quant Trader*')){exit 1}; $p.CloseMainWindow(); if(-not $p.WaitForExit(18000)){exit 2}"""],check=True,timeout=35)
+          print('Start.cmd and graceful exit OK')
+      - name: Package
+        working-directory: desktop
+        shell: python
+        run: |
+          import hashlib,zipfile,pathlib
+          from pathlib import Path
+          output=Path('output')
+          target=Path('TGQuantTrader-Windows-v1.5.3.zip')
+          with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p in output.rglob('*'):
+                  if p.is_file():
+                      assert p.suffix.lower() not in ('.db','.dpapi','.session','.p12','.pass')
+                      z.write(p,Path('TGQuantTrader')/p.relative_to(output))
+          print(target.stat().st_size,hashlib.sha256(target.read_bytes()).hexdigest())
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TGQuant-Windows-153
+          path: desktop/TGQuantTrader-Windows-v1.5.3.zip
+          if-no-files-found: error
+          retention-days: 7
