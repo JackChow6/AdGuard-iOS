@@ -1,7 +1,7 @@
-name: TG Quant Trader v1.4.3 public test signing
+name: TG Quant Trader v1.4.4 public test signing
 on:
   push:
-    branches: [tgquant-v1.4.3-public-test]
+    branches: [tgquant-v1.4.4-public-test]
   workflow_dispatch:
 permissions:
   contents: write
@@ -182,6 +182,24 @@ jobs:
           1cee3eaa107fde13401b9b1607042a4b66909d7ac2dcc860c51c43c1e549ea5e  android/app/src/main/java/com/tgquant/trader/MainActivity.java
           EOF
           python -m compileall -q android/app/src/main/python
+      - name: Apply and verify v1.4.4 TP allocation audit and dynamic exit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat tgquant144-parts/part* | base64 -d | xz -dc > tgquant144.patch
+          echo 'ef6b31d88200a1a0f94ee43a67a67945aed5ba74009a11e0ca78768ef0209ff5  tgquant144.patch' | sha256sum -c -
+          git apply --check tgquant144.patch
+          git apply tgquant144.patch
+          sha256sum -c <<'EOF'
+          de401c35757ea8ab7b3cb6ef4775179a01a062a55721cfa35e9cd5847763aa83  android/app/build.gradle
+          5e12e6ea3b25e76113efe8d8a1d433c580f909d7f25fd663033fa01456c1a149  android/app/src/main/java/com/tgquant/trader/MainActivity.java
+          29157fd2fa24520bf461a94e401902522b5fd9a4a1deff4fb2001d046b21676e  android/app/src/main/python/engine.py
+          e95dcbf69034aac1242fa04a2bbdbcca1d8d340e39e8effe0d1bf4044c709ac4  android/app/src/main/python/history_backtest.py
+          80d00c9da702570e2038e1c0bccb14d43259fe930dc4aeedb31b96aa9a902742  android/app/src/main/python/mobile_runtime.py
+          49a131aca25ab94201ad2765917b1bec33b27c09bad8df652ff22010f6276f40  android/app/src/main/python/portfolio_backtest.py
+          af2d039cd730e3897fb687e8588dfb846e9caba7fe8888a4308b7f23eae3a6fe  android/app/src/main/python/tp_plan.py
+          EOF
+          python -m compileall -q android/app/src/main/python
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -225,17 +243,17 @@ jobs:
           (root / "cert.pem").write_bytes(base64.b64decode(bundle["cert"], validate=True))
           PY
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$APKSIGNER" sign --key "$SIGN_DIR/key.pk8" --cert "$SIGN_DIR/cert.pem" --out TGQuantTrader-v1.4.3-public-test.apk android/app/build/outputs/apk/debug/app-debug.apk
-          "$APKSIGNER" verify --verbose --print-certs TGQuantTrader-v1.4.3-public-test.apk | tee "$SIGN_DIR/verify.txt"
+          "$APKSIGNER" sign --key "$SIGN_DIR/key.pk8" --cert "$SIGN_DIR/cert.pem" --out TGQuantTrader-v1.4.4-public-test.apk android/app/build/outputs/apk/debug/app-debug.apk
+          "$APKSIGNER" verify --verbose --print-certs TGQuantTrader-v1.4.4-public-test.apk | tee "$SIGN_DIR/verify.txt"
           grep -F 'Signer #1 certificate SHA-256 digest: c0e7c1ba1ee11a68fe3b0bfe0a7ffc904ccea882606ab2216035383753d98f25' "$SIGN_DIR/verify.txt"
-          sha256sum TGQuantTrader-v1.4.3-public-test.apk
+          sha256sum TGQuantTrader-v1.4.4-public-test.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: TGQuantTrader-v1.4.3-public-test
-          path: TGQuantTrader-v1.4.3-public-test.apk
+          name: TGQuantTrader-v1.4.4-public-test
+          path: TGQuantTrader-v1.4.4-public-test.apk
           if-no-files-found: error
       - name: Publish public test prerelease for direct download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create tgquant-v1.4.3-public-test TGQuantTrader-v1.4.3-public-test.apk --target "$GITHUB_SHA" --prerelease --title "TG Quant Trader v1.4.3 Public Test" --notes "Paper-trading test build only. Intentionally public fixed signing key; anyone can sign compatible updates. Do not use for live trading or sensitive accounts. First migration from old debug signatures may require reinstalling."
+          gh release create tgquant-v1.4.4-public-test TGQuantTrader-v1.4.4-public-test.apk --target "$GITHUB_SHA" --prerelease --title "TG Quant Trader v1.4.4 Public Test" --notes "Paper-trading test build only. Intentionally public fixed signing key; anyone can sign compatible updates. Do not use for live trading or sensitive accounts. First migration from old debug signatures may require reinstalling."
