@@ -1,0 +1,46 @@
+name: Publish Windows 1.5.6 portable package
+on:
+  push:
+    branches: [tgquant-pc-v1.5.6]
+    paths: ['.github/workflows/tgpc156-download.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50092573754
+          name: TGQuant-Windows-156
+          path: pc-out
+      - name: Verify Windows zip
+        run: |
+          cd pc-out
+          echo '695d4bd5e696b88966322002095154ed3fdaf7659ea069a4445e612ed7c01279  TGQuantTrader-Windows-v1.5.6.zip' > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          unzip -tq TGQuantTrader-Windows-v1.5.6.zip
+      - name: Publish tested portable application
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create tgquant-pc-v1.5.6-win pc-out/* --target "$GITHUB_SHA" --latest=false --title "TGQuantTrader Windows 1.5.6 x64" --notes "Extract the complete ZIP and open Start.cmd. Stores Telegram session encrypted for the current Windows account. No Authenticode signature. Offline tests only. Automatic live trading disabled by default. Optional GTC entries can remain active while offline. Protection requires the app to be connected and authorized. Partial fills cancel the remainder before protective orders are submitted."
+          git switch --orphan tgpc156-files
+          cp pc-out/* .
+          git add -f TGQuantTrader-Windows-v1.5.6.zip SHA256SUMS
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m 'Portable Windows 1.5.6 package with checksums'
+          git push origin HEAD:refs/heads/tgpc156-files
+      - name: Verify public routes
+        run: |
+          check(){
+            local file=TGQuantTrader-Windows-v1.5.6.zip
+            if curl -fsSL --max-time 60 --retry 2 --retry-all-errors "$1/$file" -o "$2" && cmp -s "$2" "$file"; then echo "VERIFIED $1/$file"; else echo "FAILED $1/$file"; fi
+          }
+          check https://github.com/JackChow6/AdGuard-iOS/releases/download/tgquant-pc-v1.5.6-win gh.zip &
+          check https://cdn.jsdelivr.net/gh/JackChow6/AdGuard-iOS@tgpc156-files cdn.zip &
+          check https://fastly.jsdelivr.net/gh/JackChow6/AdGuard-iOS@tgpc156-files fast.zip &
+          check https://raw.githubusercontent.com/JackChow6/AdGuard-iOS/tgpc156-files raw.zip &
+          wait
