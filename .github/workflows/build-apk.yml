@@ -1,10 +1,10 @@
-name: TG Quant Trader v1.4.6 public test signing
+name: TG Quant Trader v1.4.6 private unsigned build
 on:
   push:
-    branches: [tgquant-v1.4.6-public-test]
+    branches: [tgquant-v1.4.6-private-unsigned]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -259,34 +259,28 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-      - name: Build standalone APK with embedded Python
-        run: gradle -p android :app:assembleDebug --stacktrace
-      - name: Sign with intentionally public fixed TEST certificate
+      - name: Build unsigned release with public certificate fingerprint only
         shell: bash
         run: |
           set -euo pipefail
-          SIGN_DIR="$(mktemp -d)"
-          export SIGN_DIR
-          trap 'rm -rf "$SIGN_DIR"' EXIT
-          python - <<'PY'
-          import os, json, base64, pathlib
-          bundle = json.loads(pathlib.Path("tgquant-public-test-signing.json").read_text())
-          root = pathlib.Path(os.environ["SIGN_DIR"])
-          (root / "key.pk8").write_bytes(base64.b64decode(bundle["key"], validate=True))
-          (root / "cert.pem").write_bytes(base64.b64decode(bundle["cert"], validate=True))
-          PY
-          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$APKSIGNER" sign --key "$SIGN_DIR/key.pk8" --cert "$SIGN_DIR/cert.pem" --out TGQuantTrader-v1.4.6-public-test.apk android/app/build/outputs/apk/debug/app-debug.apk
-          "$APKSIGNER" verify --verbose --print-certs TGQuantTrader-v1.4.6-public-test.apk | tee "$SIGN_DIR/verify.txt"
-          grep -F 'Signer #1 certificate SHA-256 digest: c0e7c1ba1ee11a68fe3b0bfe0a7ffc904ccea882606ab2216035383753d98f25' "$SIGN_DIR/verify.txt"
-          sha256sum TGQuantTrader-v1.4.6-public-test.apk
-      - uses: actions/upload-artifact@v4
+          gradle -p android -PtgqPrivateSignerSha256=db329e6cc7286e394eb04bd0be4e5d2a760d708e90c74c575661b84058cd6fb1 :app:assembleRelease --stacktrace
+          APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          test -f "$APK"
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p private-unsigned
+          "$BT/zipalign" -P 16 -f 4 "$APK" private-unsigned/TGQuantTrader-v1.4.6-private-unsigned.apk
+          "$BT/zipalign" -c -P 16 4 private-unsigned/TGQuantTrader-v1.4.6-private-unsigned.apk
+          "$BT/aapt" dump badging private-unsigned/TGQuantTrader-v1.4.6-private-unsigned.apk > private-unsigned/badging.txt
+          grep -F "package: name='com.tgquant.trader.private' versionCode='31' versionName='1.4.6'" private-unsigned/badging.txt
+          if grep -q application-debuggable private-unsigned/badging.txt; then exit 1; fi
+          grep -R -F 'db329e6cc7286e394eb04bd0be4e5d2a760d708e90c74c575661b84058cd6fb1' android/app/build/generated/source/buildConfig/release/
+          cp "$BT/lib/apksigner.jar" private-unsigned/apksigner.jar
+          cd private-unsigned
+          sha256sum TGQuantTrader-v1.4.6-private-unsigned.apk apksigner.jar badging.txt > SHA256SUMS
+      - name: Upload unsigned artifact for local signing only
+        uses: actions/upload-artifact@v4
         with:
-          name: TGQuantTrader-v1.4.6-public-test
-          path: TGQuantTrader-v1.4.6-public-test.apk
+          name: TGQuantTrader-v1.4.6-private-unsigned
+          path: private-unsigned/
           if-no-files-found: error
-      - name: Publish public test prerelease for direct download
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create tgquant-v1.4.6-public-test TGQuantTrader-v1.4.6-public-test.apk --target "$GITHUB_SHA" --prerelease --title "TG Quant Trader v1.4.6 Public Test" --notes "Paper-trading and Binance Demo test build only. Mainnet disabled. Intentionally public fixed signing key; anyone can sign compatible updates. Never enter production credentials. First migration from old debug signatures may require reinstalling."
+          retention-days: 1
